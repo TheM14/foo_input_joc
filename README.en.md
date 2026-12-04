@@ -4,7 +4,7 @@
 
 A foobar2000 input component for **E-AC-3 JOC (Dolby Atmos)** files: the JOC object and OAMD
 metadata is taken from the E-AC-3 syncframes and paired with the core PCM that ffmpeg decodes
-(5.1 or 7 channels, following $joc\_dmx\_config\_idx$), then rendered in real time to headphones
+(5.1 or 7 channels, following `joc_dmx_config_idx`), then rendered in real time to headphones
 (HRTF) or to a speaker layout from 2.0 up to 9.1.6. The
 rendering core is compiled into the component, so there is nothing to install beside
 `foo_input_joc.dll`.
@@ -180,7 +180,7 @@ every container in the library, which is where the volume comes from.
 * A multichannel layout declares no speaker positions in Properties, and the per-chunk map used for
   playback is only foobar2000's default for the channel count; output mapping is up to the user's
   channel assignment (same section).
-* All five $joc\_dmx\_config\_idx$ configurations are supported: the bed is paired per audio
+* All five `joc_dmx_config_idx` configurations are supported: the bed is paired per audio
   frame, and its channel count follows the configuration (6 channels for 0/3, 8 for 1/2/4), with
   `-ac 6` passed to ffmpeg only for the 6-channel ones. An AC-3 core plus a dependent substream
   (`strmtyp=1`) and a first audio frame without JOC are both normal cases.
