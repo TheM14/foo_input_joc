@@ -37,3 +37,8 @@ add_executable(playback_link_test tests/playback_link_test.cpp)
 dekophony_native_settings(playback_link_test)
 target_link_libraries(playback_link_test PRIVATE dekophony_stream_static)
 add_test(NAME playback_link_test COMMAND playback_link_test)
+
+option(JOC_COMPONENT_TESTS "Build the Windows component test tools" OFF)
+if(JOC_COMPONENT_TESTS)
+    add_subdirectory(tests)
+endif()

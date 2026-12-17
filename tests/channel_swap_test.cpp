@@ -7,7 +7,7 @@
 //
 //   * which layouts the swap touches.  It has to be decided by the channel names
 //     the layout table gives, because 5.1.2 and 5.1.4 reuse the slots 7.1 keeps
-//     for the rear pair: a count-based rule would swap top channels there.
+//     for the side pair: a count-based rule would swap top channels there.
 //   * the reorder itself: exactly Ls<->Lrs and Rs<->Rrs, every other slot
 //     untouched, and the operation is its own inverse.
 
@@ -107,6 +107,7 @@ int main() {
     expect_swappable("7.1.4", true);
     expect_swappable("9.1.4", true);
     expect_swappable("9.1.6", true);
+    expect_swappable("6.0", true);
 
     // Stereo, 3.1, 4.0 and the 5.1 family have no rear pair to swap with.
     expect_swappable("2.0", false);
@@ -119,14 +120,16 @@ int main() {
     expect_swappable("", false);
     expect_swappable("7.1.8", false);
 
-    // In the table's order the side pair is 4/5 and the rear pair 6/7.
-    expect_layout_indices("7.1", 4, 5, 6, 7);
-    expect_layout_indices("7.1.2", 4, 5, 6, 7);
-    expect_layout_indices("7.1.4", 4, 5, 6, 7);
-    expect_layout_indices("9.1.4", 4, 5, 6, 7);
-    expect_layout_indices("9.1.6", 4, 5, 6, 7);
+    // In the table's order the rear pair is 4/5 and the side pair 6/7.
+    expect_layout_indices("7.1", 6, 7, 4, 5);
+    expect_layout_indices("7.1.2", 6, 7, 4, 5);
+    expect_layout_indices("7.1.4", 6, 7, 4, 5);
+    expect_layout_indices("9.1.4", 6, 7, 4, 5);
+    expect_layout_indices("9.1.6", 6, 7, 4, 5);
+    expect_layout_indices("6.0", 2, 3, 4, 5);
 
     expect_swap("7.1", 8, 4);
+    expect_swap("6.0", 6, 3);
     expect_swap("7.1.2", 10, 2);
     expect_swap("7.1.4", 12, 3);
     expect_swap("9.1.4", 14, 2);
@@ -163,6 +166,6 @@ int main() {
         std::printf("%d check(s) failed\n", g_failures);
         return 1;
     }
-    std::printf("ok: side/rear swap covers 7.1 and 9.1 layouts only\n");
+    std::printf("ok: side/rear swap covers layouts with both pairs\n");
     return 0;
 }

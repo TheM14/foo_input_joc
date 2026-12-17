@@ -41,7 +41,7 @@ constexpr unsigned kSampleRate = 48000;
 // may carry a JOC track, so those still go through the E-AC-3/JOC probe first.
 bool is_pcm_takeover_extension(const char* extension) {
     static const char* const kExtensions[] = {
-        // Decode to PCM; the kernel then maps 2.0/5.1/7.1.  TrueHD/MLP is
+        // Dekophony maps decoded PCM in 2.0/5.1/7.1.  TrueHD/MLP is
         // included too, but an Atmos TrueHD stream loses its objects when ffmpeg
         // decodes it to PCM.  DSD (DSF/DFF) is deliberately absent.
         "wav", "flac", "mp3", "aac", "ogg", "opus", "wma", "aif", "aiff",
@@ -299,7 +299,7 @@ public:
     }
 
     // A non-JOC E-AC-3 input (bare or in a container) can still be rendered:
-    // ffmpeg decodes it to 48 kHz float32 and the kernel's PCM_LAYOUT input maps
+    // ffmpeg decodes it to 48 kHz float32 and Dekophony's PCM_LAYOUT input maps
     // the channels.  JOC always wins; this only runs after the JOC probe said no.
     void open_pcm_fallback(abort_callback& abort, unsigned audio_index,
                            const char* reason) {
@@ -319,7 +319,7 @@ public:
     // happen first: a tag area in front of the syncframes is not part of the
     // stream, and treating it as one would hand the file to the built-in decoder,
     // which plays it without the Atmos objects.
-    // Ordinary PCM: ffmpeg is the only decoder.  The kernel's PCM_LAYOUT stream
+    // Ordinary PCM: ffmpeg is the only decoder.  Dekophony's PCM_LAYOUT stream
     // maps 2.0/5.1/7.1 to fixed objects and renders binaural; this component does
     // not hand the file to any other decoder.
     void open_pcm(const joc_decode::Settings& settings, abort_callback& abort) {

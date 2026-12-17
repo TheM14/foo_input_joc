@@ -1,7 +1,7 @@
 // Whole-file PCM takeover for foo_input_joc.
 //
 // ffmpeg is the only decoder here: it produces a 48 kHz float32 WAV, and the
-// kernel's PCM_LAYOUT stream maps 2.0/5.1/7.1 to fixed objects and renders
+// Dekophony PCM_LAYOUT stream maps 2.0/5.1/7.1 to fixed objects and renders
 // binaural.  The temp WAV exists so the component can seek without a second
 // decoder; it is deleted when the input closes.
 #pragma once
@@ -12,8 +12,7 @@
 #include <vector>
 
 #include "joc_decode.h"
-
-struct joc_stream;
+#include "playback_stream.h"
 
 namespace joc_pcm {
 
@@ -34,7 +33,7 @@ public:
     double length_seconds() const { return length_seconds_; }
     unsigned channels() const { return 2; }
     unsigned sample_rate() const { return 48000; }
-    bool is_open() const { return stream_ != nullptr; }
+    bool is_open() const { return stream_.is_open(); }
 
 private:
     struct Header {
@@ -49,11 +48,9 @@ private:
                      unsigned audio_index, std::string* error);
     bool parse_wav(const std::string& path, Header* header, std::string* error);
     bool push_block(std::string* error);
-    bool pull(std::size_t frames, float* destination, std::size_t* produced,
-              std::string* error);
 
     std::FILE* file_ = nullptr;
-    joc_stream* stream_ = nullptr;
+    joc_decode::PlaybackStream stream_;
     Header header_{};
     std::string temp_path_;
     std::vector<float> feed_;

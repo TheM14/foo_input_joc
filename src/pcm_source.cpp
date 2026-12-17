@@ -7,7 +7,6 @@
 #include <cstring>
 #include <vector>
 
-#include "joc_stream.h"
 #include "log.h"
 #include "win_path.h"
 
@@ -15,7 +14,7 @@ namespace joc_pcm {
 
 namespace {
 
-constexpr std::size_t kFrameSamples = 1536;
+constexpr std::size_t kFrameSamples = DEKOPHONY_FRAME_SAMPLES;
 constexpr std::uint32_t kRate = 48000;
 std::atomic<std::uint64_t> g_temp_serial{0};
 
@@ -216,22 +215,7 @@ bool Source::open(const std::string& input_path, const joc_decode::Settings& set
     length_seconds_ = static_cast<double>(total_frames_) / kRate;
     feed_.assign(kFrameSamples * static_cast<std::size_t>(channels_), 0.0f);
 
-    joc_stream_config config{};
-    config.struct_size = sizeof(config);
-    config.struct_version = 1;
-    config.input = JOC_STREAM_IN_PCM_LAYOUT;
-    config.output = JOC_STREAM_OUT_BINAURAL;
-    config.pcm_layout = "auto";
-    const std::string hrtf = joc_decode::resolve_hrtf_file(settings);
-    config.personalized_headphone_path = hrtf.c_str();
-    config.binaural_mode = settings.binaural_mode;
-    config.binaural_tail_seconds = settings.tail_seconds;
-    config.object_delay_samples = settings.object_delay_samples;
-    config.gain_db = settings.gain_db;
-    config.rosella_filterbank = 1u;
-    const joc_error created = joc_stream_create(&config, &stream_);
-    if (created != JOC_OK || stream_ == nullptr) {
-        if (error != nullptr) *error = "kernel PCM layout stream creation failed";
+    if (!stream_.open(joc_decode::PlaybackStream::Input::kPcmLayout, settings, error)) {
         close();
         return false;
     }
@@ -244,7 +228,7 @@ bool Source::open(const std::string& input_path, const joc_decode::Settings& set
 }
 
 bool Source::push_block(std::string* error) {
-    if (file_ == nullptr || stream_ == nullptr || eof_) return false;
+    if (file_ == nullptr || !stream_.is_open() || eof_) return false;
     std::size_t frames = kFrameSamples;
     const std::uint64_t remaining = total_frames_ - frames_read_;
     if (remaining < frames) frames = static_cast<std::size_t>(remaining);
@@ -255,54 +239,21 @@ bool Source::push_block(std::string* error) {
         if (error != nullptr) *error = "cannot read the decoded WAV";
         return false;
     }
-    if (frames != 0u) {
-        joc_stream_buffer input{};
-        input.struct_size = sizeof(input);
-        input.struct_version = 1;
-        input.kind = JOC_STREAM_IN_PCM_LAYOUT;
-        input.channels = static_cast<std::uint32_t>(channels_);
-        input.sample_rate = kRate;
-        input.sample_count = static_cast<std::uint32_t>(frames);
-        input.pcm = feed_.data();
-        std::uint32_t consumed = 0;
-        std::uint32_t consumed_bytes = 0;
-        if (joc_stream_push(stream_, &input, &consumed, &consumed_bytes) != JOC_OK) {
-            if (error != nullptr) *error = "kernel PCM layout push failed";
-            return false;
-        }
-    }
+    if (frames && !stream_.push_pcm(feed_.data(), frames, channels_, error)) return false;
     frames_read_ += frames;
     if (frames_read_ >= total_frames_ || frames == 0u) eof_ = true;
     return true;
 }
 
-bool Source::pull(std::size_t frames, float* destination, std::size_t* produced,
-                  std::string* error) {
-    *produced = 0;
-    if (stream_ == nullptr || frames == 0u) return true;
-    joc_stream_buffer output{};
-    output.struct_size = sizeof(output);
-    output.struct_version = 1;
-    output.out_pcm = destination;
-    output.sample_count = static_cast<std::uint32_t>(frames);
-    std::uint32_t rendered = 0;
-    if (joc_stream_pull(stream_, &output, &rendered) != JOC_OK) {
-        if (error != nullptr) *error = "kernel binaural pull failed";
-        return false;
-    }
-    *produced = rendered;
-    return true;
-}
-
 std::size_t Source::read(float* destination, std::size_t frames, std::string* error) {
-    if (stream_ == nullptr || destination == nullptr || frames == 0u) return 0;
+    if (!stream_.is_open() || destination == nullptr || frames == 0u) return 0;
     if (emitted_frames_ >= total_frames_) return 0;
     const std::size_t wanted = static_cast<std::size_t>(
         std::min<std::uint64_t>(frames, total_frames_ - emitted_frames_));
     std::size_t written = 0;
     while (written < wanted) {
         std::size_t produced = 0;
-        if (!pull(wanted - written, destination + written * 2u, &produced, error)) {
+        if (!stream_.pull(destination + written * 2u, wanted - written, produced, error)) {
             return written;
         }
         written += produced;
@@ -312,10 +263,7 @@ std::size_t Source::read(float* destination, std::size_t frames, std::string* er
             continue;
         }
         if (!flushed_) {
-            if (joc_stream_flush(stream_) != JOC_OK) {
-                if (error != nullptr) *error = "kernel flush failed";
-                return written;
-            }
+            if (!stream_.flush(error)) return written;
             flushed_ = true;
             continue;
         }
@@ -326,14 +274,11 @@ std::size_t Source::read(float* destination, std::size_t frames, std::string* er
 }
 
 bool Source::seek(double seconds, std::string* error) {
-    if (stream_ == nullptr || file_ == nullptr) return false;
+    if (!stream_.is_open() || file_ == nullptr) return false;
     if (seconds < 0.0) seconds = 0.0;
     std::uint64_t frame = static_cast<std::uint64_t>(seconds * kRate + 0.5);
     frame = std::min(frame, total_frames_);
-    if (joc_stream_reset(stream_) != JOC_OK) {
-        if (error != nullptr) *error = "kernel reset failed";
-        return false;
-    }
+    if (!stream_.reset(error)) return false;
     _fseeki64(file_, static_cast<long long>(header_.data_offset +
                                             frame * static_cast<std::uint64_t>(channels_) * 4u),
               SEEK_SET);
@@ -345,10 +290,7 @@ bool Source::seek(double seconds, std::string* error) {
 }
 
 void Source::close() {
-    if (stream_ != nullptr) {
-        joc_stream_destroy(stream_);
-        stream_ = nullptr;
-    }
+    stream_.close();
     if (file_ != nullptr) {
         std::fclose(file_);
         file_ = nullptr;

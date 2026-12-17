@@ -9,10 +9,6 @@
 // transitively.
 #pragma once
 
-// The kernel's C++ sources are compiled into this component (kernel\joc_kernel.vcxproj),
-// so the shared headers must not mark their entry points as dllimport.
-#define JOC_STATIC 1
-
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>

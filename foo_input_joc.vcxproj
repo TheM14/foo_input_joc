@@ -41,6 +41,14 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 
+  <PropertyGroup>
+    <PlaybackProps Condition="'$(PlaybackProps)' == ''">$(ProjectDir)build\playback-$(Platform)\lib\Release\DekophonyPlayback.props</PlaybackProps>
+  </PropertyGroup>
+  <Import Project="$(PlaybackProps)" Condition="Exists('$(PlaybackProps)')" />
+  <Target Name="CheckPlaybackBuild" BeforeTargets="PrepareForBuild" Condition="!Exists('$(PlaybackProps)')">
+    <Error Text="Build Dekophony first with tools\build_playback.ps1 -Platform $(Platform), or run tools\build.ps1 -Platform $(Platform)." />
+  </Target>
+
   <ImportGroup Label="ExtensionSettings" />
   <ImportGroup Label="PropertySheets">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
@@ -71,16 +79,9 @@
       <!-- Sources are UTF-8; without this MSVC reads them in the system codepage
            and mis-parses every non-ASCII string literal. -->
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <!--
-        JOC_STATIC: the rendering core is linked as a static library (see the
-        ProjectReference to kernel\joc_kernel.vcxproj), so kernel\include\
-        joc_core.h has to expand JOC_API to nothing.  Without it the header
-        declares __declspec(dllimport) and the linker asks for __imp_joc_*
-        symbols that no import library provides.
-      -->
-      <PreprocessorDefinitions>NDEBUG;_WINDLL;WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;JOC_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_WINDLL;WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ForcedIncludeFiles>$(ProjectDir)src\joc_pch.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)kernel\include;$(ProjectDir)kernel\src;$(ProjectDir)SDK\foobar2000;$(ProjectDir)SDK;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(ProjectDir)SDK\foobar2000;$(ProjectDir)SDK;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4100;4127;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>
@@ -99,6 +100,7 @@
     <ClCompile Include="src\eac3_scan.cpp" />
     <ClCompile Include="src\input_joc.cpp" />
     <ClCompile Include="src\joc_decode.cpp" />
+    <ClCompile Include="src\playback_stream.cpp" />
     <ClCompile Include="src\pcm_source.cpp" />
     <ClCompile Include="src\lang.cpp" />
     <ClCompile Include="src\log.cpp" />
@@ -111,6 +113,7 @@
     <ClInclude Include="src\container_scan.h" />
     <ClInclude Include="src\eac3_scan.h" />
     <ClInclude Include="src\joc_decode.h" />
+    <ClInclude Include="src\playback_stream.h" />
     <ClInclude Include="src\pcm_source.h" />
     <ClInclude Include="src\joc_pch.h" />
     <ClInclude Include="src\lang.h" />
@@ -146,7 +149,7 @@
       the default (LinkLibraryDependencies), and the kernel is compiled with
       JOC_STATIC so its public headers declare nothing imported or exported.
     -->
-    <ProjectReference Include="kernel\joc_kernel.vcxproj">
+    <ProjectReference Include="kernel\joc_kernel.vcxproj" Condition="false">
       <Project>{7B4E1D92-5C3A-4E0B-9F6D-2A8C41E7B530}</Project>
       <Name>joc_kernel</Name>
     </ProjectReference>

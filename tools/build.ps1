@@ -9,7 +9,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Win32', 'x64')][string]$Platform = 'Win32',
-    [string]$Configuration = 'Release-Static'
+    [string]$Configuration = 'Release-Static',
+    [string]$DekophonySource
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,12 +36,16 @@ if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'SDK\foobar2000\SDK\foo
 }
 
 $msbuild = Find-MSBuild
+& (Join-Path $PSScriptRoot 'build_playback.ps1') -Platform $Platform -DekophonySource $DekophonySource
+$playback = "playback-$Platform"
+if ($DekophonySource) { $playback += '-local' }
+$props = Join-Path $projectRoot "build\$playback\lib\Release\DekophonyPlayback.props"
 $logDir = Join-Path $projectRoot 'build'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir "msbuild.$Platform.log"
 
 # Redirection (not a pipeline) keeps msbuild's own exit code in $LASTEXITCODE.
-& $msbuild $project /nologo /m /v:minimal "/p:Configuration=$Configuration" "/p:Platform=$Platform" *> $log
+& $msbuild $project /nologo /m /v:minimal "/p:Configuration=$Configuration" "/p:Platform=$Platform" "/p:PlaybackProps=$props" *> $log
 $code = $LASTEXITCODE
 Get-Content -LiteralPath $log -Tail 40
 

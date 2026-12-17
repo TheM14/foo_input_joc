@@ -11,12 +11,11 @@
 #include <utility>
 #include <vector>
 
-// The kernel copy that is compiled into this component; see kernel/.
-#include "../kernel/include/joc_core.h"
-#include "../kernel/include/joc_stream.h"
+#include "dekophony_equal_power.h"
 
 #include "eac3_scan.h"
 #include "log.h"
+#include "playback_stream.h"
 #include "win_path.h"
 
 namespace joc_decode {
@@ -46,7 +45,7 @@ constexpr std::size_t kBedPipeBytes = 1u << 20;
 constexpr std::size_t kScanChunkBytes = 64u * 1024u;
 // Cap on the trailing partial frame kept between reads.
 constexpr std::size_t kMaxScanWindow = 1u << 20;
-constexpr std::size_t kFrameSamples = JOC_FRAME_SAMPLES;
+constexpr std::size_t kFrameSamples = DEKOPHONY_FRAME_SAMPLES;
 
 // The decoded bed has to stay on the E-AC-3 frame grid that the JOC matrix and the
 // OAMD are indexed by.  An mp4/mov edit list trims the decoded audio instead, which
@@ -135,71 +134,6 @@ int scan_config_idx_streaming(ReadFn&& read, std::size_t chunk_bytes) {
         if (window.size() > kMaxScanWindow) break;
     }
     return -1;
-}
-
-// ---------------------------------------------------------------------------
-// Kernel entry points.
-//
-// The kernel's own C++ sources are part of this component (see kernel/, a copy of
-// the project's source tree), so the public C ABI is linked in directly.  There is
-// nothing to load at run time, and no way for the component and the renderer to
-// disagree about which ABI they were built against.
-// ---------------------------------------------------------------------------
-struct CoreApi {
-    joc_error(JOC_CALL* create)(const joc_stream_config*, joc_stream**) = joc_stream_create;
-    joc_error(JOC_CALL* push)(joc_stream*, const joc_stream_buffer*, std::uint32_t*,
-                              std::uint32_t*) = joc_stream_push;
-    joc_error(JOC_CALL* pull)(joc_stream*, joc_stream_buffer*, std::uint32_t*) = joc_stream_pull;
-    joc_error(JOC_CALL* flush)(joc_stream*) = joc_stream_flush;
-    joc_error(JOC_CALL* reset)(joc_stream*) = joc_stream_reset;
-    joc_error(JOC_CALL* status)(const joc_stream*, joc_stream_status_info*) = joc_stream_status;
-    joc_error(JOC_CALL* destroy)(joc_stream*) = joc_stream_destroy;
-    std::uint32_t(JOC_CALL* abi_version)() = joc_abi_version;
-    const char*(JOC_CALL* version_string)() = joc_version_string;
-    const char*(JOC_CALL* error_name)(joc_error) = joc_error_name;
-    const char*(JOC_CALL* last_error_detail)() = joc_last_error_detail;
-};
-
-bool file_exists(const std::string& path) {
-    const std::wstring wide = joc_path::to_wide_extended(path);
-    if (wide.empty()) return false;
-    const DWORD attributes = GetFileAttributesW(wide.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES &&
-           (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-}
-
-// The renderer is inside this binary, so "loading" it is just an ABI check.
-bool load_api(const std::string& explicit_path, CoreApi* api, std::string* error) {
-    (void)explicit_path;
-    if (api->abi_version() != JOC_ABI_VERSION) {
-        if (error != nullptr) *error = "the bundled renderer has an unexpected ABI";
-        return false;
-    }
-    return true;
-}
-
-const char* error_text(const CoreApi& api, joc_error code) {
-    if (api.error_name != nullptr) {
-        const char* name = api.error_name(code);
-        if (name != nullptr) return name;
-    }
-    return "unknown core error";
-}
-
-// The core keeps a structured detail for the last failing call ("eac3: chanmap
-// declares [Lts,Rts] but joc_dmx_config_idx=2 expects [Vhl,Vhr]").  The plugin
-// reports the variant rather than only its error code, so a stream the renderer
-// deliberately refuses says why.
-std::string error_with_detail(const CoreApi& api, joc_error code) {
-    std::string text = error_text(api, code);
-    if (api.last_error_detail != nullptr) {
-        const char* detail = api.last_error_detail();
-        if (detail != nullptr && *detail != '\0') {
-            text += ": ";
-            text += detail;
-        }
-    }
-    return text;
 }
 
 // ---------------------------------------------------------------------------
@@ -347,42 +281,17 @@ private:
     HANDLE handle_ = INVALID_HANDLE_VALUE;
 };
 
-// The layouts the core accepts, with the channels in the order the renderer
-// emits them.  `speakers` are the reference table's names for those channels;
-// the kernel is the authority on the list and on the channel counts, and
-// tests/layout_table_test.cpp checks both.
-//
-// 5.1's surround pair sits behind the listener (which is what the core's geometry
-// says and what "5.1" means to WAVE), while 7.1 and up have a separate side pair
-// and a rear pair.  9.1.x adds the wide pair in front.  The two 5.1.x top pairs
-// and the 7.1.x top pair sit above the listener's sides, and 9.1.6 adds the
-// top-middle pair.
-const LayoutSpec kLayouts[] = {
-    {"2.0", 2, {"L", "R"}},
-    {"3.1", 4, {"L", "R", "C", "LFE"}},
-    {"4.0", 4, {"L", "R", "Lrs", "Rrs"}},
-    {"5.1", 6, {"L", "R", "C", "LFE", "Ls", "Rs"}},
-    {"7.1", 8, {"L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs"}},
-    {"5.1.2", 8, {"L", "R", "C", "LFE", "Ls", "Rs", "Ltm", "Rtm"}},
-    {"5.1.4", 10, {"L", "R", "C", "LFE", "Ls", "Rs", "Ltf", "Rtf", "Ltr", "Rtr"}},
-    {"7.1.2", 10,
-     {"L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs", "Ltm", "Rtm"}},
-    {"7.1.4", 12,
-     {"L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs", "Ltf", "Rtf", "Ltr", "Rtr"}},
-    {"9.1.4", 14,
-     {"L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs", "Lw", "Rw", "Ltf", "Rtf", "Ltr",
-      "Rtr"}},
-    {"9.1.6", 16,
-     {"L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs", "Lw", "Rw", "Ltf", "Rtf", "Ltm",
-      "Rtm", "Ltr", "Rtr"}},
-    {"6.0", 6, {"L", "R", "Ls", "Rs", "Lrs", "Rrs"}},
-};
-
-constexpr std::size_t kLayoutCount = sizeof(kLayouts) / sizeof(kLayouts[0]);
+LayoutSpec renderer_layout(const char* name) {
+    const char* const* channels = nullptr;
+    const auto count = dekophony_equal_power_layout(name, &channels);
+    return {name, count, channels};
+}
 
 const LayoutSpec* find_layout(const std::string& name) {
-    for (std::size_t i = 0; i < kLayoutCount; ++i) {
-        if (name == kLayouts[i].name) return &kLayouts[i];
+    std::size_t count = 0;
+    const auto* layouts = layout_table(&count);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (name == layouts[i].name) return &layouts[i];
     }
     return nullptr;
 }
@@ -425,8 +334,16 @@ std::int64_t sample_of_seconds(double seconds) {
 }  // namespace
 
 const LayoutSpec* layout_table(std::size_t* count) {
-    if (count != nullptr) *count = kLayoutCount;
-    return kLayouts;
+    // Preserve the Preferences order. Dekophony supplies the actual interleaved
+    // channel names after the renderer has applied its internal permutation.
+    static const LayoutSpec layouts[] = {
+        renderer_layout("2.0"),   renderer_layout("3.1"),   renderer_layout("4.0"),
+        renderer_layout("5.1"),   renderer_layout("7.1"),   renderer_layout("5.1.2"),
+        renderer_layout("5.1.4"), renderer_layout("7.1.2"), renderer_layout("7.1.4"),
+        renderer_layout("9.1.4"), renderer_layout("9.1.6"), renderer_layout("6.0"),
+    };
+    if (count) *count = sizeof(layouts) / sizeof(layouts[0]);
+    return layouts;
 }
 
 unsigned speaker_channels(const std::string& layout) {
@@ -469,7 +386,6 @@ void swap_side_rear(float* interleaved, std::size_t frames, unsigned channels,
 
 namespace {
 
-// The core's conversion, reproduced: kernel/src/io/wav_writer.cpp:to_int32.
 // (min)() is written that way because the test tools compile this file without
 // NOMINMAX, and windows.h's min macro would otherwise swallow the call.
 std::int32_t to_int32(const float value) {
@@ -533,10 +449,7 @@ std::string resolve_hrtf_file(const Settings& settings) {
     if (!settings.hrtf_file.empty()) return settings.hrtf_file;
     const std::string directory = component_directory();
     if (directory.empty()) return {};
-    // Same convention as the reference CLI next to its executable:
-    // <base>\HRTF\binaural.sofa or <base>\HRTF\binaural.personalized_headphone.
-    const char* name = "binaural.personalized_headphone";
-    return directory + "\\HRTF\\" + name;
+    return directory + "\\HRTF\\binaural.personalized_headphone";
 }
 
 FileProbe probe_file(const std::string& path, std::size_t max_scan_bytes,
@@ -716,8 +629,7 @@ bool probe_container_joc(const std::string& ffmpeg_path, const std::string& path
 // Engine
 // ---------------------------------------------------------------------------
 struct Engine::Impl {
-    CoreApi api;
-    joc_stream* stream = nullptr;
+    PlaybackStream stream;
     InputFile eac3;        // bare E-AC-3 input: read straight from the file
     FfmpegPipe eac3_pipe;  // E-AC-3 inside a container: ffmpeg extracts the stream
     bool eac3_from_pipe = false;
@@ -943,7 +855,7 @@ bool Engine::Impl::resolve_bed_channels(std::string* error) {
 }
 
 bool Engine::Impl::start_bed(std::uint64_t source_sample, std::string* error) {
-    // The core PCM the kernel expects: interleaved float32 at 48 kHz, laid out as
+    // The bed is interleaved float32 at 48 kHz, laid out as
     // L R C LFE Ls Rs for 5.1 and L R C LFE BL BR SL SR for 7.1.
     // -drc_scale 0 -target_level 0: the bed is taken as stored, without the
     // stream's dynrng or target-level metadata being applied by the decoder.
@@ -1006,10 +918,7 @@ void Engine::set_length(double seconds) { impl_->end_sample = sample_of_seconds(
 
 void Engine::stop() {
     Impl& impl = *impl_;
-    if (impl.stream != nullptr && impl.api.destroy != nullptr) {
-        impl.api.destroy(impl.stream);
-        impl.stream = nullptr;
-    }
+    impl.stream.close();
     impl.stop_inputs();
     impl.reset_feed_state();
 }
@@ -1025,17 +934,6 @@ bool Engine::start(const std::string& input_path, const Settings& settings, std:
     impl.reset_feed_state();
     impl.end_sample = sample_of_seconds(settings.length_seconds);
     impl.eac3_buffer.resize(kEac3Chunk);
-
-    if (!load_api(std::string(), &impl.api, error)) return false;
-    const std::uint32_t abi = impl.api.abi_version();
-    const char* version = impl.api.version_string != nullptr ? impl.api.version_string() : "?";
-    joc_log::line("core: in-process renderer %s (abi %u), component built against abi %u",
-                    version, abi, static_cast<unsigned>(JOC_ABI_VERSION));
-    if (abi != JOC_ABI_VERSION) {
-        joc_log::line("core: ABI mismatch; refusing to continue");
-        if (error != nullptr) *error = "the bundled renderer ABI does not match the component";
-        return false;
-    }
 
     // Metadata stream: a bare E-AC-3 file is read directly, while the E-AC-3 track
     // of a container is extracted by ffmpeg (stream copy, so the syncframes reach
@@ -1059,72 +957,8 @@ bool Engine::start(const std::string& input_path, const Settings& settings, std:
     if (!impl.resolve_bed_channels(error)) return false;
     impl.bed_buffer.resize(kBedFramesChunk * impl.bed_channels);
 
-    joc_stream_config config{};
-    config.struct_size = sizeof(config);
-    config.struct_version = 1;
-    config.input = JOC_STREAM_IN_EAC3;
-    config.output = (settings.output == Output::kBinaural) ? JOC_STREAM_OUT_BINAURAL
-                                                           : JOC_STREAM_OUT_SPEAKER;
-    config.speaker_layout_name = settings.speaker_layout.c_str();
-    config.speaker_metadata_offset = 0;
-    config.binaural_mode = settings.binaural_mode;
-    // The filter bank tables live in the library (hrtf::builtin_kernels in
-    // kernel_tables.cpp), so there is no table path to configure and none is
-    // passed: the field stays null.  The same goes for the compiled-HRTF cache:
-    // it is the renderer's internal business, not a user choice.
-    config.kernels_path = nullptr;
-    config.hrtf_path = nullptr;
-    // Only binaural output reads an HRTF at all: a speaker layout must not be
-    // blocked by a missing HRTF file, and must not have to name one.
-    std::string hrtf_in_use;
-    if (settings.output == Output::kBinaural) {
-        hrtf_in_use = resolve_hrtf_file(settings);
-        const std::string& hrtf_file = hrtf_in_use;
-        if (hrtf_file.empty()) {
-            if (error != nullptr) {
-                *error = "the component directory is unknown, so the default HRTF location "
-                         "cannot be resolved; name an HRTF file in the preferences page";
-            }
-            return false;
-        }
-        if (!file_exists(hrtf_file)) {
-            if (error != nullptr) {
-                *error = "HRTF file not found: " + hrtf_file +
-                         (settings.hrtf_file.empty()
-                              ? " (the default location; another file can be named in the "
-                                "preferences page)"
-                              : "");
-            }
-            return false;
-        }
-        config.personalized_headphone_path = hrtf_file.c_str();
-    }
-    config.binaural_tail_seconds = settings.tail_seconds;
-    config.object_delay_samples = settings.object_delay_samples;
-    config.gain_db = settings.gain_db;
-    config.native_threads = settings.native_threads;
-
-    const joc_error created = impl.api.create(&config, &impl.stream);
-    if (created != JOC_OK) {
-        if (error != nullptr) {
-            *error = std::string("cannot create the render stream: ") +
-                     error_with_detail(impl.api, created);
-        }
-        return false;
-    }
-    joc_stream_status_info status{};
-    status.struct_size = sizeof(status);
-    status.struct_version = 1;
-    if (impl.api.status(impl.stream, &status) == JOC_OK && status.output_channels != 0u) {
-        impl.channels = status.output_channels;
-    } else {
-        impl.channels = (settings.output == Output::kBinaural)
-                            ? 2u
-                            : speaker_channels(settings.speaker_layout);
-    }
-    joc_log::line("core: stream created, %u output channel(s), layout=%s, hrtf=%s", impl.channels,
-                    settings.speaker_layout.c_str(),
-                    hrtf_in_use.empty() ? "(none)" : hrtf_in_use.c_str());
+    if (!impl.stream.open(PlaybackStream::Input::kJoc, settings, error)) return false;
+    impl.channels = impl.stream.channels();
 
     // ffmpeg's stderr lands next to the component rather than in whatever working
     // directory the host process happens to have.  The two children write separate
@@ -1136,7 +970,7 @@ bool Engine::start(const std::string& input_path, const Settings& settings, std:
 
 bool Engine::seek(double seconds, double total_seconds, std::string* error) {
     Impl& impl = *impl_;
-    if (impl.stream == nullptr || impl.api.reset == nullptr) {
+    if (!impl.stream.is_open()) {
         if (error != nullptr) *error = "the renderer is not running";
         return false;
     }
@@ -1185,18 +1019,11 @@ bool Engine::seek(double seconds, double total_seconds, std::string* error) {
         impl.delivered = 0;
     }
 
-    // joc_stream_reset keeps the renderer and its HRTF field: it drops the timeline
+    // Reset keeps the renderer and its HRTF field: it drops the timeline
     // state, gain ramps, room tail and filter-bank history, which is exactly what a
     // restart at another position needs.  The fixed bed positions survive: they
     // describe the content, not the playback position.
-    const joc_error reset = impl.api.reset(impl.stream);
-    if (reset != JOC_OK) {
-        if (error != nullptr) {
-            *error = std::string("cannot reset the render stream: ") +
-                     error_with_detail(impl.api, reset);
-        }
-        return false;
-    }
+    if (!impl.stream.reset(error)) return false;
     joc_log::line("engine: seek %.6f s -> source sample %lld, frames %llu.. from sample %llu, "
                   "drop %llu sample(s)%s",
                   seconds, static_cast<long long>(target),
@@ -1209,7 +1036,7 @@ bool Engine::seek(double seconds, double total_seconds, std::string* error) {
 
 std::size_t Engine::read(float* destination, std::size_t frames, std::string* error) {
     Impl& impl = *impl_;
-    if (impl.stream == nullptr || frames == 0) return 0;
+    if (!impl.stream.is_open() || frames == 0) return 0;
     // A seek at or past the end of the file succeeds and leaves the next read to
     // report end of stream.
     if (impl.at_end) return 0;
@@ -1241,15 +1068,9 @@ std::size_t Engine::read(float* destination, std::size_t frames, std::string* er
         }
 
         // Queue more input only while less than one read's worth is waiting.
-        std::size_t rendered_ahead = 0;
-        {
-            joc_stream_status_info pending{};
-            pending.struct_size = sizeof(pending);
-            pending.struct_version = 1;
-            if (impl.api.status(impl.stream, &pending) == JOC_OK) {
-                rendered_ahead = static_cast<std::size_t>(pending.buffered_samples);
-            }
-        }
+        dekophony_stream_status_info pending;
+        if (!impl.stream.status(pending, error)) return 0;
+        const auto rendered_ahead = pending.buffered_samples;
 
         if (!impl.eac3_eof && rendered_ahead < kMaxRenderedAheadSamples &&
             impl.frames_queued <= impl.bed_frames_pushed + 2u &&
@@ -1328,20 +1149,7 @@ std::size_t Engine::read(float* destination, std::size_t frames, std::string* er
                     }
                     push_bytes = walk;
                 }
-                joc_stream_buffer input{};
-                input.struct_size = sizeof(input);
-                input.struct_version = 1;
-                input.kind = JOC_STREAM_IN_EAC3;
-                input.bytes = impl.eac3_buffer.data();
-                input.byte_count = static_cast<std::uint32_t>(push_bytes);
-                const joc_error pushed = impl.api.push(impl.stream, &input, nullptr, nullptr);
-                if (pushed != JOC_OK) {
-                    if (error != nullptr) {
-                        *error = std::string("E-AC-3 push failed: ") +
-                                 error_with_detail(impl.api, pushed);
-                    }
-                    return 0;
-                }
+                if (!impl.stream.push_eac3(impl.eac3_buffer.data(), push_bytes, error)) return 0;
                 impl.frames_queued += pushed_frames;
                 impl.eac3_carry = total - push_bytes;
                 if (impl.eac3_carry != 0 && push_bytes != 0) {
@@ -1364,22 +1172,8 @@ std::size_t Engine::read(float* destination, std::size_t frames, std::string* er
             const std::size_t frame_bytes = kFrameSamples * impl.bed_channels * sizeof(float);
             const std::size_t whole_frames = impl.bed_staged_bytes / frame_bytes;
             if (whole_frames != 0) {
-                joc_stream_buffer input{};
-                input.struct_size = sizeof(input);
-                input.struct_version = 1;
-                input.kind = JOC_STREAM_IN_CORE_PCM;
-                input.pcm = impl.bed_buffer.data();
-                input.channels = static_cast<std::uint32_t>(impl.bed_channels);
-                input.sample_rate = 48000;
-                input.sample_count = static_cast<std::uint32_t>(whole_frames * kFrameSamples);
-                const joc_error pushed = impl.api.push(impl.stream, &input, nullptr, nullptr);
-                if (pushed != JOC_OK) {
-                    if (error != nullptr) {
-                        *error = std::string("core PCM push failed: ") +
-                                 error_with_detail(impl.api, pushed);
-                    }
-                    return 0;
-                }
+                if (!impl.stream.push_pcm(impl.bed_buffer.data(), whole_frames * kFrameSamples,
+                                          static_cast<unsigned>(impl.bed_channels), error)) return 0;
                 impl.bed_frames_pushed += whole_frames;
                 const std::size_t pushed_bytes = whole_frames * frame_bytes;
                 impl.bed_staged_bytes -= pushed_bytes;
@@ -1410,23 +1204,8 @@ std::size_t Engine::read(float* destination, std::size_t frames, std::string* er
         }
 
         // Take whatever the renderer has.
-        joc_stream_buffer output{};
-        output.struct_size = sizeof(output);
-        output.struct_version = 1;
-        output.kind = (impl.settings.output == Output::kBinaural) ? JOC_STREAM_OUT_BINAURAL
-                                                                  : JOC_STREAM_OUT_SPEAKER;
-        output.channels = impl.channels;
-        output.sample_rate = 48000;
-        output.sample_count = static_cast<std::uint32_t>(frames);
-        output.out_pcm = destination;
-        std::uint32_t produced = 0;
-        const joc_error pulled = impl.api.pull(impl.stream, &output, &produced);
-        if (pulled != JOC_OK) {
-            if (error != nullptr) {
-                *error = std::string("pull failed: ") + error_with_detail(impl.api, pulled);
-            }
-            return 0;
-        }
+        std::size_t produced = 0;
+        if (!impl.stream.pull(destination, frames, produced, error)) return 0;
         if (produced != 0u) {
             std::size_t count = produced;
             if (impl.seek_skip != 0) {
@@ -1470,48 +1249,39 @@ std::size_t Engine::read(float* destination, std::size_t frames, std::string* er
             (impl.bed_eof || impl.bed_frames_pushed >= impl.frames_queued);
         if (no_more_input) {
             if (!impl.flushed) {
-                const joc_error flushed = impl.api.flush(impl.stream);
-                if (flushed != JOC_OK) {
-                    if (error != nullptr) {
-                        *error = std::string("flush failed: ") + error_with_detail(impl.api, flushed);
-                    }
-                    return 0;
-                }
+                if (!impl.stream.flush(error)) return 0;
                 impl.flushed = true;
-                joc_stream_status_info status{};
-                status.struct_size = sizeof(status);
-                status.struct_version = 1;
-                if (impl.api.status(impl.stream, &status) == JOC_OK) {
+                dekophony_stream_status_info status;
+                if (!impl.stream.status(status, error)) return 0;
+                joc_log::line(
+                    "core: exhausted (eac3 frames queued=%llu, bed frames pushed=%llu); "
+                    "core counters frames_in=%llu frames_out=%llu samples_out=%llu "
+                    "buffered=%llu",
+                    static_cast<unsigned long long>(impl.frames_queued),
+                    static_cast<unsigned long long>(impl.bed_frames_pushed),
+                    static_cast<unsigned long long>(status.frames_in),
+                    static_cast<unsigned long long>(status.frames_out),
+                    static_cast<unsigned long long>(status.samples_out),
+                    static_cast<unsigned long long>(status.buffered_samples));
+                // Metadata the renderer had to work around; each one is per audio
+                // frame and a non-zero count is worth reporting with the rest.
+                if (status.missing_joc_frames != 0u || status.objects_clamped_frames != 0u ||
+                    status.extra_container_frames != 0u ||
+                    status.chanmap_pair_mismatch_frames != 0u ||
+                    status.bed_mask_mismatch_frames != 0u) {
                     joc_log::line(
-                        "core: exhausted (eac3 frames queued=%llu, bed frames pushed=%llu); "
-                        "core counters frames_in=%llu frames_out=%llu samples_out=%llu "
-                        "buffered=%llu",
-                        static_cast<unsigned long long>(impl.frames_queued),
-                        static_cast<unsigned long long>(impl.bed_frames_pushed),
-                        static_cast<unsigned long long>(status.frames_in),
-                        static_cast<unsigned long long>(status.frames_out),
-                        static_cast<unsigned long long>(status.samples_out),
-                        static_cast<unsigned long long>(status.buffered_samples));
-                    // Metadata the renderer had to work around; each one is per audio
-                    // frame and a non-zero count is worth reporting with the rest.
-                    if (status.missing_joc_frames != 0u || status.objects_clamped_frames != 0u ||
-                        status.extra_container_frames != 0u ||
-                        status.chanmap_pair_mismatch_frames != 0u ||
-                        status.bed_mask_mismatch_frames != 0u) {
-                        joc_log::line(
-                            "core: metadata workarounds: missing_joc_frames=%llu "
-                            "objects_clamped_frames=%llu extra_container_frames=%llu "
-                            "chanmap_pair_mismatch_frames=%llu bed_mask_mismatch_frames=%llu",
-                            static_cast<unsigned long long>(status.missing_joc_frames),
-                            static_cast<unsigned long long>(status.objects_clamped_frames),
-                            static_cast<unsigned long long>(status.extra_container_frames),
-                            static_cast<unsigned long long>(status.chanmap_pair_mismatch_frames),
-                            static_cast<unsigned long long>(status.bed_mask_mismatch_frames));
-                    }
-                    joc_log::line("core: bed bytes read=%llu, staged samples left=%llu",
-                                    static_cast<unsigned long long>(impl.bed_bytes_read),
-                                    static_cast<unsigned long long>(impl.bed_staged_bytes));
+                        "core: metadata workarounds: missing_joc_frames=%llu "
+                        "objects_clamped_frames=%llu extra_container_frames=%llu "
+                        "chanmap_pair_mismatch_frames=%llu bed_mask_mismatch_frames=%llu",
+                        static_cast<unsigned long long>(status.missing_joc_frames),
+                        static_cast<unsigned long long>(status.objects_clamped_frames),
+                        static_cast<unsigned long long>(status.extra_container_frames),
+                        static_cast<unsigned long long>(status.chanmap_pair_mismatch_frames),
+                        static_cast<unsigned long long>(status.bed_mask_mismatch_frames));
                 }
+                joc_log::line("core: bed bytes read=%llu, staged samples left=%llu",
+                                static_cast<unsigned long long>(impl.bed_bytes_read),
+                                static_cast<unsigned long long>(impl.bed_staged_bytes));
                 continue;  // drain the tail
             }
             return 0;  // genuinely done

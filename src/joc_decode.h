@@ -1,17 +1,8 @@
 // Decode engine: E-AC-3 JOC file -> rendered PCM, without any foobar2000 types.
 //
-// Kept free of fb2k headers on purpose: the same code is what a headless harness
-// drives when the output has to be compared byte for byte against joc_cli.
-//
-// Two inputs are needed to render, and they come from different places:
-//   * the E-AC-3 syncframes -- the metadata stream -- read straight from the file;
-//   * the 5.1 core PCM of those same frames -- the rendering core does not decode
-//     the core (it has no AC-3 decoder at all), so ffmpeg produces it.
-//
-// The core is the C++ kernel under kernel/, compiled into this component and called
-// through its public C API via the CoreApi table.  No DLL is shipped or loaded: the
-// table is filled with the linked entry points and start-up only checks the ABI
-// version.
+// The same engine runs in the component and the headless test harness.
+// FFmpeg decodes the bed to six or eight channels. PlaybackStream feeds
+// that PCM and the original E-AC-3 syncframes to the static Dekophony API.
 #pragma once
 
 #include <cstddef>
@@ -59,7 +50,7 @@ struct Settings {
     std::string speaker_layout = "7.1";
     // Empty means the default file in the default folder, see resolve_hrtf_file().
     std::string hrtf_file;
-    std::uint32_t binaural_mode = 3;  // JOC_BINAURAL_MID
+    std::uint32_t binaural_mode = 3;  // DEKOPHONY_BINAURAL_MID
     double gain_db = 0.0;
     double tail_seconds = 5.0;
     // Duration of the file, in seconds.  The renderer ends a binaural stream with a
@@ -85,17 +76,13 @@ struct Settings {
     // Deliver 24-bit fixed-point PCM instead of float32.  The renderer itself is
     // always float32 and this does not change it: the flag says how the *caller*
     // hands the samples on, and the quantisation happens once, where the format is
-    // decided (see pack_int24 below).  It exists because the streaming interface
-    // has no int24 output -- the core's int24 rule lives in its file-writing path
-    // (kernel/src/io/wav_writer.cpp), which the component cannot reach, so the
-    // rule is reproduced here instead.  Out-of-range samples follow the core's
-    // JOC_CLIP_CONTINUE policy: truncated to the edge, and reported.
+    // decided (see pack_int24 below). Out-of-range samples are clipped and reported.
     bool force_int24 = false;
     // Swap Ls with Lrs and Rs with Rrs in the delivered PCM.  Only layouts that
     // carry both the side and the rear pair are affected, so a 5.1.x layout whose
     // rear slots hold top channels is left alone.
     bool swap_side_rear = false;
-    // ffmpeg is the sole decoder for this input; the kernel maps the channels.
+    // ffmpeg is the sole decoder for this input; Dekophony maps the channels.
     bool take_over_pcm = false;
     // Apply Dolby Dialnorm to the ffmpeg E-AC-3 5.1 core decode.
     bool dialnorm = false;
@@ -103,27 +90,16 @@ struct Settings {
 
 // ---- speaker delivery ------------------------------------------------------
 //
-// The renderer emits a layout in the order the reference table defines for it,
-// and that order is what foobar2000 receives.  The host defines the interleaved
-// channel order of a chunk as the ascending order of the channel map's speaker
-// flags (SDK audio_chunk.h: "order of interleaved channel data in the stream is
-// same as order of these flags"), so a channel map may only be declared when it
-// describes exactly that order.  Only stereo does, so the component declares no
-// map for the file and gives each chunk the host's own default map for the channel
-// count (see input_joc.cpp): the map carries the count, not positions, and the PCM
-// is handed over unchanged.  Channel numbers are the positions in the layout table
-// below; mapping them to physical speakers belongs to the player or the user.
-
-// The widest layout the core renders; the channel arrays below are sized for it.
+// Keep the rendered samples in their original order. The component uses
+// the SDK default chunk mask for the channel count. For layouts such as
+// 9.1.6 that mask does not describe the physical speaker positions.
 inline constexpr unsigned kMaxLayoutChannels = 16;
 
-// A layout the core accepts, with its channels in the order the renderer emits
-// them.  The names are the reference table's speaker names, so a channel can be
-// checked against the kernel's table and against the reference renderer.
+// Dekophony owns the static array of names in interleaved order.
 struct LayoutSpec {
     const char* name;
     unsigned channels;
-    const char* speakers[kMaxLayoutChannels];
+    const char* const* speakers;
 };
 
 // Every layout the core accepts, in the order a settings page should list them.
@@ -192,11 +168,8 @@ bool probe_container_joc(const std::string& ffmpeg_path, const std::string& path
 
 // ---- forced int24 delivery ------------------------------------------------
 //
-// The core's own int24 rule, reproduced byte for byte from
-// kernel/src/io/wav_writer.cpp: clip to [-1, 1], multiply by 8388607, truncate
-// toward zero (the core's comment: the int32 conversion is "identical to NumPy's
-// float32 -> int32 cast after clipping"), write the low three bytes, little
-// endian; a non-finite sample becomes 0, exactly as the core writes it.
+// Clip to [-1, 1], multiply by 8388607, truncate toward zero and write
+// the low three bytes in little-endian order. Non-finite samples become zero.
 //
 // Sample values that have been through this are what foobar2000's int24 import
 // gives back, i.e. n / 2^23 (SDK/pfc audio_math.cpp:_import24).  That is the scale
