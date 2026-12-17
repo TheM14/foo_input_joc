@@ -13,8 +13,7 @@
 // The text itself comes from src/lang.cpp, so the check covers both languages with
 // the strings that ship; the mapping below mirrors what the page applies.
 //
-// The component imports the SDK helpers from the host's shared.dll, so that file
-// has to sit beside this executable (and beside the component).
+// Load the component as a resource file so the test needs no player DLLs.
 
 #include <windows.h>
 
@@ -122,7 +121,7 @@ const Binding kBindings[] = {
     {IDC_LABEL_TAIL, joc_lang::Text::kLabelTail},
     {IDC_CHECK_INT24, joc_lang::Text::kCheckInt24},
     {IDC_CHECK_SWAP_SIDE_REAR, joc_lang::Text::kCheckSwapSideRear},
-    {IDC_LABEL_INT24_HINT, joc_lang::Text::kInt24Hint},
+    {IDC_CHECK_PCM, joc_lang::Text::kCheckPcm},
     {IDC_GROUP_HRTF, joc_lang::Text::kGroupHrtf},
     {IDC_RADIO_HRTF_ROSELLA, joc_lang::Text::kRadioRosella},
     {IDC_LABEL_HRTF, joc_lang::Text::kLabelHrtfFile},
@@ -131,7 +130,7 @@ const Binding kBindings[] = {
     {IDC_GROUP_GAIN, joc_lang::Text::kGroupGain},
     {IDC_CHECK_GAIN, joc_lang::Text::kCheckGain},
     {IDC_LABEL_GAIN, joc_lang::Text::kLabelGainUnit},
-    {IDC_LABEL_GAIN_HINT, joc_lang::Text::kGainHint},
+    {IDC_CHECK_DIALNORM, joc_lang::Text::kCheckDialnorm},
     {IDC_GROUP_MISC, joc_lang::Text::kGroupOther},
     {IDC_LABEL_LANGUAGE, joc_lang::Text::kLabelLanguage},
     {IDC_LABEL_FFMPEG, joc_lang::Text::kLabelFfmpeg},
@@ -290,7 +289,7 @@ int main(int argc, char** argv) {
         return out;
     }();
 
-    HMODULE module = LoadLibraryExW(dll_path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    HMODULE module = LoadLibraryExW(dll_path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
     if (module == nullptr) {
         std::fprintf(stderr, "cannot load %s (error %lu)\n", argv[1], GetLastError());
         return 1;
@@ -350,7 +349,7 @@ int main(int argc, char** argv) {
         // envelope of the status field is measured: the label, and the longest text
         // the elision can leave behind (the file name on its own).
         check_line(measurer, GetDlgItem(dialog, IDC_LABEL_STATUS), language,
-                   std::string(joc_lang::get(resolved, joc_lang::Text::kHrtfSourceSofa)) +
+                   std::string(joc_lang::get(resolved, joc_lang::Text::kHrtfSourceRosella)) +
                        joc_lang::get(resolved, joc_lang::Text::kSeparator) +
                        joc_lang::get(resolved, joc_lang::Text::kHrtfDefault) + "\n" +
                        "binaural.personalized_headphone");

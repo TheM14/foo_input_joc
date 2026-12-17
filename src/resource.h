@@ -15,10 +15,8 @@
 // Delivery format, in the same group: what the decoder hands to foobar2000.
 #define IDC_CHECK_INT24 2050
 #define IDC_CHECK_PCM 2052
-#define IDC_LABEL_INT24_HINT 2051
 
 #define IDC_GROUP_HRTF 2020
-#define IDC_RADIO_HRTF_SOFA 2021
 #define IDC_RADIO_HRTF_ROSELLA 2022
 #define IDC_CHECK_SWAP_SIDE_REAR 2023
 #define IDC_LABEL_HRTF 2024
@@ -30,7 +28,6 @@
 #define IDC_CHECK_GAIN 2031
 #define IDC_LABEL_GAIN 2032
 #define IDC_EDIT_GAIN 2033
-#define IDC_LABEL_GAIN_HINT 2034
 #define IDC_LABEL_GAIN_STATUS 2035
 #define IDC_CHECK_DIALNORM 2036
 

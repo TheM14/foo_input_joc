@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
         return out;
     }();
 
-    HMODULE module = LoadLibraryExW(dll_path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    HMODULE module = LoadLibraryExW(dll_path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
     if (module == nullptr) {
         std::fprintf(stderr, "cannot load %s (error %lu)\n", argv[1], GetLastError());
         return 1;

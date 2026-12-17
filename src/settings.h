@@ -1,9 +1,6 @@
 // Component settings: what the decoder renders and which HRTF it renders with.
 //
-// The HRTF source mirrors joc_task_config v2, which is the interface the
-// reference CLI uses: a SOFA file, or a Rosella personalized model, are the
-// user-facing inputs; a compiled .jochrtf is the advanced override; the filter
-// bank tables are compiled into the library and are not a setting at all.
+// The Rosella personalized headphone model includes its own room response.
 //
 // Every value also has an environment override (JOC_*), which exists so the
 // decoder can be exercised headlessly; an override is logged when used, so a test
@@ -27,7 +24,7 @@ struct Values {
     std::string speaker_layout = "7.1";
     // Empty means "the default file in the default folder".
     std::string hrtf_file;
-    unsigned binaural_mode = 3;       // JOC_BINAURAL_NEAR/FAR/MID = 1/2/3
+    unsigned binaural_mode = 3;       // DEKOPHONY_BINAURAL_NEAR/FAR/MID = 1/2/3
     bool gain_enabled = true;
     double gain_db = 0.0;
     double tail_seconds = 5.0;
