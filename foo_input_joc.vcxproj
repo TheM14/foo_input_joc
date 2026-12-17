@@ -141,25 +141,7 @@
       <Project>{EBFFFB4E-261D-44D3-B89C-957B31A0BF9C}</Project>
       <Name>pfc</Name>
     </ProjectReference>
-    <!--
-      The rendering core, built as a static library from the kernel copy in
-      kernel\ (see kernel\joc_kernel.vcxproj).  Its configurations are named
-      exactly like this project's, so one reference serves both of them: MSBuild
-      passes this project's Configuration/Platform straight through.  Linking is
-      the default (LinkLibraryDependencies), and the kernel is compiled with
-      JOC_STATIC so its public headers declare nothing imported or exported.
-    -->
-    <ProjectReference Include="kernel\joc_kernel.vcxproj" Condition="false">
-      <Project>{7B4E1D92-5C3A-4E0B-9F6D-2A8C41E7B530}</Project>
-      <Name>joc_kernel</Name>
-    </ProjectReference>
-    <!--
-      foobar2000_sdk_helpers and libPPUI are deliberately not referenced: both
-      compile the SDK's ATL/WTL dialog framework, and WTL is an external download
-      that the SDK does not ship.  The decoder and the M0 probe use no dialog, so
-      nothing here needs them.  Whatever the preferences page uses is decided
-      when that page is written.
-    -->
+    <!-- The native preferences dialog needs no WTL-based SDK helpers. -->
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
