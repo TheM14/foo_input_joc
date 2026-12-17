@@ -55,6 +55,35 @@ T stream_record() {
     return record;
 }
 
+// Test the two PCM_LAYOUT fixes without requiring a private headphone model.
+// Inspect the exact samples and signed height before binaural rendering.
+void check_horizontal_pcm() {
+    for (const unsigned channels : {2u, 6u, 8u}) {
+        dekophony_pcm_source* raw = nullptr;
+        require(dekophony_multichannel_pcm_create("auto", channels, 0, nullptr, 0, &raw) ==
+                DEKOPHONY_OK && raw, "PCM source");
+        std::unique_ptr<dekophony_pcm_source, decltype(&dekophony_multichannel_pcm_destroy)>
+            source(raw, dekophony_multichannel_pcm_destroy);
+        constexpr unsigned samples = 1207;
+        std::array<float, samples * 8> input{};
+        input[64 * channels] = 0.5f;
+        require(dekophony_multichannel_pcm_push(raw, input.data(), samples) == DEKOPHONY_OK &&
+                dekophony_multichannel_pcm_finish(raw) == DEKOPHONY_OK &&
+                dekophony_multichannel_pcm_ready(raw), "finish partial PCM frame");
+        dekophony_object_frame frame;
+        dekophony_object_frame_init(&frame);
+        require(dekophony_multichannel_pcm_pull(raw, &frame) == DEKOPHONY_OK &&
+                dekophony_object_frame_validate(&frame) == DEKOPHONY_OK &&
+                frame.frame_samples == samples && frame.pts_samples == 0 &&
+                frame.pcm_planar[samples + 64] == 0.5f, "partial PCM impulse");
+        const auto* scene = frame.metadata;
+        require(scene && scene->states && scene->state_count, "PCM positions");
+        for (std::uint64_t i = 0; i < scene->state_count; ++i) {
+            require(scene->states[i].qz == 0, "horizontal PCM source height");
+        }
+    }
+}
+
 void check_stream() {
     auto config = stream_record<dekophony_stream_config>();
     config.input = DEKOPHONY_STREAM_IN_PCM_LAYOUT;
@@ -113,6 +142,7 @@ void check_stream() {
 
 int main() try {
     check_interfaces();
+    check_horizontal_pcm();
     check_stream();
     std::printf("%s, ABI %u. Static playback link OK\n", dekophony_build_info(), dekophony_abi_version());
     return 0;
