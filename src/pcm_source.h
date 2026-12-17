@@ -46,13 +46,12 @@ private:
 
     bool decode_temp(const std::string& input_path, const std::string& ffmpeg,
                      unsigned audio_index, std::string* error);
-    bool parse_wav(const std::string& path, Header* header, std::string* error);
+    static bool parse_wav(std::FILE* file, Header* header, std::string* error);
     bool push_block(std::string* error);
 
     std::FILE* file_ = nullptr;
     joc_decode::PlaybackStream stream_;
     Header header_{};
-    std::string temp_path_;
     std::vector<float> feed_;
     std::uint64_t frames_read_ = 0;
     std::uint64_t emitted_frames_ = 0;

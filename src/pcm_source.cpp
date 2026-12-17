@@ -18,6 +18,21 @@ constexpr std::size_t kFrameSamples = DEKOPHONY_FRAME_SAMPLES;
 constexpr std::uint32_t kRate = 48000;
 std::atomic<std::uint64_t> g_temp_serial{0};
 
+// Own the output names only while FFmpeg runs and the WAV is being opened.
+// An early return must also remove partial output and the diagnostic log.
+struct TempFileCleanup {
+    const std::wstring& path;
+    bool active = true;
+
+    ~TempFileCleanup() {
+        if (!active || DeleteFileW(path.c_str())) return;
+        const DWORD code = GetLastError();
+        if (code != ERROR_FILE_NOT_FOUND) {
+            joc_log::line("pcm: could not remove temporary file (Windows error %lu)", code);
+        }
+    }
+};
+
 std::uint16_t u16(const unsigned char* data) {
     return static_cast<std::uint16_t>(data[0] | (data[1] << 8));
 }
@@ -48,7 +63,8 @@ Source::~Source() { close(); }
 bool Source::decode_temp(const std::string& input_path, const std::string& ffmpeg,
                          unsigned audio_index, std::string* error) {
     wchar_t directory[MAX_PATH] = {};
-    if (GetTempPathW(MAX_PATH, directory) == 0) {
+    const DWORD length = GetTempPathW(MAX_PATH, directory);
+    if (length == 0 || length >= MAX_PATH) {
         if (error != nullptr) *error = "cannot locate the temp directory";
         return false;
     }
@@ -61,8 +77,15 @@ bool Source::decode_temp(const std::string& input_path, const std::string& ffmpe
     temp += L"_";
     temp += std::to_wstring(GetTickCount64());
     temp += L".wav";
-    temp_path_ = joc_path::to_utf8(temp.c_str());
-    DeleteFileW(joc_path::to_wide_extended(temp_path_).c_str());
+    const std::wstring path = joc_path::to_wide_extended(temp);
+    HANDLE reserved = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (reserved == INVALID_HANDLE_VALUE) {
+        if (error) *error = "cannot create the temporary WAV";
+        return false;
+    }
+    CloseHandle(reserved);
+    TempFileCleanup wav{path};
 
     std::wstring command = L"\"" + joc_path::to_wide_extended(ffmpeg) + L"\"";
     command += L" -hide_banner -loglevel error -nostdin -y -i \"";
@@ -71,31 +94,39 @@ bool Source::decode_temp(const std::string& input_path, const std::string& ffmpe
     command += std::to_wstring(audio_index);
     command += L" -af \"aresample=resampler=soxr:precision=28:osr=48000\" "
                L"-c:a pcm_f32le \"";
-    command += joc_path::to_wide_extended(temp_path_);
+    command += path;
     command += L"\"";
+    const std::wstring log_path = path + L".log";
     SECURITY_ATTRIBUTES inheritable{};
     inheritable.nLength = sizeof(inheritable);
     inheritable.bInheritHandle = TRUE;
     HANDLE null_input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                     &inheritable, OPEN_EXISTING, 0, nullptr);
-    const std::wstring log_path = joc_path::to_wide_extended(temp_path_ + ".log");
+    if (null_input == INVALID_HANDLE_VALUE) {
+        if (error) *error = "cannot open FFmpeg standard input";
+        return false;
+    }
     HANDLE log = CreateFileW(log_path.c_str(), GENERIC_WRITE,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable,
-                             CREATE_ALWAYS, 0, nullptr);
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             &inheritable, CREATE_NEW, 0, nullptr);
+    if (log == INVALID_HANDLE_VALUE) {
+        CloseHandle(null_input);
+        if (error) *error = "cannot create the temporary FFmpeg log";
+        return false;
+    }
+    TempFileCleanup diagnostics{log_path};
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdInput = null_input;
     startup.hStdOutput = log;
-    startup.hStdError = (log != INVALID_HANDLE_VALUE) ? log : null_input;
+    startup.hStdError = log;
     PROCESS_INFORMATION process{};
-    std::vector<wchar_t> mutable_command(command.begin(), command.end());
-    mutable_command.push_back(L'\0');
-    const BOOL created = CreateProcessW(nullptr, mutable_command.data(), nullptr, nullptr,
+    const BOOL created = CreateProcessW(nullptr, command.data(), nullptr, nullptr,
                                         TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup,
                                         &process);
-    if (null_input != INVALID_HANDLE_VALUE) CloseHandle(null_input);
-    if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
+    CloseHandle(null_input);
+    CloseHandle(log);
     if (created == FALSE) {
         if (error != nullptr) *error = "cannot start ffmpeg";
         return false;
@@ -108,11 +139,11 @@ bool Source::decode_temp(const std::string& input_path, const std::string& ffmpe
     if (exit_code != 0) {
         WIN32_FILE_ATTRIBUTE_DATA attributes{};
         const bool wrote_output =
-            GetFileAttributesExW(temp.c_str(), GetFileExInfoStandard, &attributes) != FALSE &&
+            GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attributes) != FALSE &&
             (static_cast<std::uint64_t>(attributes.nFileSizeHigh) << 32 |
              attributes.nFileSizeLow) > 44u;
         if (!wrote_output) {
-            std::FILE* log_file = _wfopen(log_path.c_str(), L"rb");
+            std::FILE* log_file = _wfopen(log_path.c_str(), L"rbN");
             if (log_file != nullptr) {
                 char line[512];
                 while (std::fgets(line, sizeof(line), log_file) != nullptr) {
@@ -128,19 +159,22 @@ bool Source::decode_temp(const std::string& input_path, const std::string& ffmpe
         }
         joc_log::line("pcm: ffmpeg exited with %lu but produced the WAV", exit_code);
     }
-    return true;
-}
-
-bool Source::parse_wav(const std::string& path, Header* header, std::string* error) {
-    std::FILE* file = _wfopen(joc_path::to_wide_extended(path).c_str(), L"rb");
-    if (file == nullptr) {
+    // MSVC 'N' prevents the next decoder's child from inheriting this handle.
+    // 'D' gives Windows ownership of deletion when this stream closes. Parse
+    // and play from the same handle so neither operation opens an inheritable one.
+    file_ = _wfopen(path.c_str(), L"rbND");
+    if (file_ == nullptr) {
         if (error != nullptr) *error = "cannot open the decoded WAV";
         return false;
     }
+    wav.active = false;
+    return true;
+}
+
+bool Source::parse_wav(std::FILE* file, Header* header, std::string* error) {
     unsigned char riff[12] = {};
     if (!read_exact(file, riff, sizeof(riff)) || std::memcmp(riff, "RIFF", 4) != 0 ||
         std::memcmp(riff + 8, "WAVE", 4) != 0) {
-        std::fclose(file);
         if (error != nullptr) *error = "ffmpeg did not produce a RIFF/WAVE file";
         return false;
     }
@@ -163,7 +197,6 @@ bool Source::parse_wav(const std::string& path, Header* header, std::string* err
                 format = u16(fmt + 24);  // WAVEFORMATEXTENSIBLE sub-format
             }
             if (format != 3u || parsed.bits != 32u) {
-                std::fclose(file);
                 if (error != nullptr) *error = "decoded WAV is not 32-bit float";
                 return false;
             }
@@ -175,7 +208,6 @@ bool Source::parse_wav(const std::string& path, Header* header, std::string* err
         _fseeki64(file, static_cast<long long>(payload + size + (size & 1u)), SEEK_SET);
     }
     const std::uint64_t file_bytes = file_size(file);
-    std::fclose(file);
     if (!have_format || parsed.channels < 2 || parsed.channels > 8 ||
         parsed.data_offset == 0) {
         if (error != nullptr) *error = "decoded WAV has no usable audio data";
@@ -194,7 +226,7 @@ bool Source::open(const std::string& input_path, const joc_decode::Settings& set
     close();
     if (!decode_temp(input_path, settings.ffmpeg_path, settings.audio_index, error)) return false;
     Header header{};
-    if (!parse_wav(temp_path_, &header, error)) {
+    if (!parse_wav(file_, &header, error)) {
         close();
         return false;
     }
@@ -205,12 +237,6 @@ bool Source::open(const std::string& input_path, const joc_decode::Settings& set
     }
     header_ = header;
     channels_ = header.channels;
-    file_ = _wfopen(joc_path::to_wide_extended(temp_path_).c_str(), L"rb");
-    if (file_ == nullptr) {
-        if (error != nullptr) *error = "cannot reopen the decoded WAV";
-        close();
-        return false;
-    }
     total_frames_ = header.data_bytes / (static_cast<std::uint64_t>(channels_) * 4u);
     length_seconds_ = static_cast<double>(total_frames_) / kRate;
     feed_.assign(kFrameSamples * static_cast<std::size_t>(channels_), 0.0f);
@@ -294,11 +320,6 @@ void Source::close() {
     if (file_ != nullptr) {
         std::fclose(file_);
         file_ = nullptr;
-    }
-    if (!temp_path_.empty()) {
-        DeleteFileW(joc_path::to_wide_extended(temp_path_).c_str());
-        DeleteFileW(joc_path::to_wide_extended(temp_path_ + ".log").c_str());
-        temp_path_.clear();
     }
     feed_.clear();
     frames_read_ = 0;
