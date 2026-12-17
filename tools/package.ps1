@@ -10,7 +10,7 @@
 # foobar2000 1.6 is 32-bit, 2.x ships both, and a wrong-architecture DLL is
 # silently ignored -- so x86 and x64 get separate packages.
 #
-# A readme travels inside the archive so the file explains itself once installed.
+# Include the installation guides and notices with the single statically linked DLL.
 [CmdletBinding()]
 param(
     [ValidateSet('Win32', 'x64', 'both')][string]$Platform = 'both',
@@ -23,20 +23,17 @@ $distDir = Join-Path $projectRoot 'dist'
 
 # The version the component reports comes from main.cpp; read it from the source so
 # the package name cannot drift from what foobar2000 shows.
-$version = '0.0.0'
 $main = Get-Content (Join-Path $projectRoot 'src\main.cpp') -Raw
-if ($main -match '#define\s+JOC_VERSION\s+"([^"]+)"') {
+if ($main -match '#define\s+JOC_VERSION\s+"([0-9][0-9A-Za-z.+-]*)"') {
     $version = $Matches[1]
-} elseif ($main -match 'DECLARE_COMPONENT_VERSION\s*\(\s*"[^"]*"\s*,\s*"([^"]+)"') {
-    $version = $Matches[1]
+} else {
+    throw 'Cannot read JOC_VERSION from src/main.cpp'
 }
 
 $targets = if ($Platform -eq 'both') { @('Win32', 'x64') } else { @($Platform) }
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-# Packages of earlier versions would otherwise pile up and be uploaded as well.
-Get-ChildItem $distDir -Filter '*.fb2k-component' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -notlike "*$version*" } |
-    Remove-Item -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$docs = 'README.md', 'README.en.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'
 
 foreach ($target in $targets) {
     $architecture = if ($target -eq 'Win32') { 'x86' } else { 'x64' }
@@ -47,22 +44,22 @@ foreach ($target in $targets) {
     $dll = Join-Path $projectRoot "build\$target\foo_input_joc.dll"
     if (-not (Test-Path -LiteralPath $dll)) { throw "missing $dll" }
 
-    # Stage exactly what should end up in the user's profile.
-    $stage = Join-Path $distDir "stage-$architecture"
-    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $stage | Out-Null
-    Copy-Item -LiteralPath $dll -Destination (Join-Path $stage 'foo_input_joc.dll') -Force
-    Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md') -Destination $stage -Force
-
     $archive = Join-Path $distDir "foo_input_joc-$version-$architecture.fb2k-component"
-    if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
-    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal
-
-    Remove-Item -LiteralPath $stage -Recurse -Force
+    $temp = Join-Path $distDir ([IO.Path]::GetRandomFileName())
+    try {
+        $zip = [IO.Compression.ZipFile]::Open($temp, 'Create')
+        try {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $dll, 'foo_input_joc.dll')
+            foreach ($name in $docs) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $projectRoot $name), $name)
+            }
+        } finally {
+            $zip.Dispose()
+        }
+        Move-Item -LiteralPath $temp -Destination $archive -Force
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
+    }
     Write-Host ("  {0}  ({1:N0} bytes)" -f $archive, (Get-Item -LiteralPath $archive).Length) -ForegroundColor Green
-}
-
-Write-Host ''
-Get-ChildItem $distDir -Filter '*.fb2k-component' | ForEach-Object {
-    Write-Host ("{0}  sha256={1}" -f $_.Name, (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())
+    Write-Host ("  sha256={0}" -f (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLower())
 }

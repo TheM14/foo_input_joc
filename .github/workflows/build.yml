@@ -2,9 +2,7 @@ name: build
 
 # Builds both architectures, publishes the two installable component packages as
 # workflow artifacts, and — when a tag is pushed — turns them into a GitHub release.
-# The SDK is fetched from foobar2000.org at build time (tools/setup_sdk.ps1) and the
-# renderer sources are part of this repository (kernel/, synced from JustOneCacophonyCXX
-# version 1.3.1), so nothing else is needed.
+# The gitlink selects Dekophony. The SDK is fetched by tools/setup_sdk.ps1.
 
 on:
   push:
@@ -15,9 +13,11 @@ on:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Fetch the foobar2000 SDK (target 1.5/1.6)
         shell: pwsh
@@ -28,7 +28,7 @@ jobs:
         shell: pwsh
         run: |
           $declared = (Select-String -Path src/main.cpp -Pattern '#define JOC_VERSION "([^"]+)"').Matches[0].Groups[1].Value
-          $tag = '${{ github.ref_name }}'
+          $tag = $env:GITHUB_REF_NAME
           if ($tag -ne "v$declared") {
             throw "the tag $tag does not match JOC_VERSION $declared; the release would be mislabelled"
           }
@@ -36,6 +36,12 @@ jobs:
       - name: Build both architectures and package them
         shell: pwsh
         run: ./tools/package.ps1
+
+      - name: Check static playback, layouts, channel swaps and component resources
+        shell: pwsh
+        run: |
+          ./tools/build_tests.ps1 -Platform Win32 -Test
+          ./tools/build_tests.ps1 -Platform x64 -Test
 
       - name: List the packages
         shell: pwsh
