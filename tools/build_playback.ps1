@@ -1,11 +1,12 @@
 # Standalone engine build. Does not build, deploy or replace the foobar2000 component.
 #
-#   pwsh -File tools/build_playback.ps1 -Platform x64
+#   pwsh -File tools/build_playback.ps1 -Platform x64 -Test
 #   pwsh -File tools/build_playback.ps1 -Platform Win32 -DekophonySource D:\src\Dekophony
 [CmdletBinding()]
 param(
     [ValidateSet('Win32', 'x64')][string]$Platform = 'Win32',
-    [string]$DekophonySource
+    [string]$DekophonySource,
+    [switch]$Test
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +34,14 @@ if (-not $cmake) { throw 'Install the Visual Studio C++ CMake tools or put CMake
     "-DJOC_DEKOPHONY_SOURCE_DIR:PATH=$DekophonySource" '-DCMAKE_CONFIGURATION_TYPES=Release'
 if ($LASTEXITCODE) { throw "Playback configuration failed ($LASTEXITCODE)" }
 
-& $cmake --build $build --config Release --target dekophony_stream_static --parallel
+$target = if ($Test) { 'playback_link_test' } else { 'dekophony_stream_static' }
+& $cmake --build $build --config Release --target $target --parallel
 if ($LASTEXITCODE) { throw "Playback build failed ($LASTEXITCODE)" }
+
+if ($Test) {
+    $ctest = Join-Path (Split-Path -Parent $cmake) 'ctest.exe'
+    & $ctest --test-dir $build -C Release --no-tests=error --output-on-failure
+    if ($LASTEXITCODE) { throw "Playback test failed ($LASTEXITCODE)" }
+}
 
 Write-Host "MSBuild property sheet: $build\lib\Release\DekophonyPlayback.props"
