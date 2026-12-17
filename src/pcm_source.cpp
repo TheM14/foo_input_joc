@@ -241,15 +241,11 @@ bool Source::open(const std::string& input_path, const joc_decode::Settings& set
     length_seconds_ = static_cast<double>(total_frames_) / kRate;
     feed_.assign(kFrameSamples * static_cast<std::size_t>(channels_), 0.0f);
 
-    if (!stream_.open(joc_decode::PlaybackStream::Input::kPcmLayout, settings, error)) {
+    if (!position_wav(0, error) ||
+        !stream_.open(joc_decode::PlaybackStream::Input::kPcmLayout, settings, error)) {
         close();
         return false;
     }
-    _fseeki64(file_, static_cast<long long>(header_.data_offset), SEEK_SET);
-    frames_read_ = 0;
-    emitted_frames_ = 0;
-    eof_ = false;
-    flushed_ = false;
     return true;
 }
 
@@ -304,10 +300,15 @@ bool Source::seek(double seconds, std::string* error) {
     if (seconds < 0.0) seconds = 0.0;
     std::uint64_t frame = static_cast<std::uint64_t>(seconds * kRate + 0.5);
     frame = std::min(frame, total_frames_);
-    if (!stream_.reset(error)) return false;
-    _fseeki64(file_, static_cast<long long>(header_.data_offset +
-                                            frame * static_cast<std::uint64_t>(channels_) * 4u),
-              SEEK_SET);
+    return stream_.reset(error) && position_wav(frame, error);
+}
+
+bool Source::position_wav(std::uint64_t frame, std::string* error) {
+    const auto offset = header_.data_offset + frame * static_cast<std::uint64_t>(channels_) * 4u;
+    if (_fseeki64(file_, static_cast<long long>(offset), SEEK_SET) != 0) {
+        if (error) *error = "cannot seek in the decoded WAV";
+        return false;
+    }
     frames_read_ = frame;
     emitted_frames_ = frame;
     eof_ = frames_read_ >= total_frames_;

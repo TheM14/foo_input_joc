@@ -284,7 +284,7 @@ public:
         } else {
             open_bare(abort);
         }
-        if (m_pcm_mode) return;
+        if (m_pcm.is_open()) return;
 
         // Whatever else happens, the tags of this file are read by the component
         // that owns its format; failing to find one is not fatal, the technical
@@ -328,7 +328,7 @@ public:
             decline("decoder: PCM takeover could not decode the file (%s)", error.c_str());
             throw exception_io_unsupported_format();
         }
-        m_pcm_mode = true;
+        m_pcm_initialized = false;
         m_length = m_pcm.length_seconds();
         m_channels = 2;
         m_channel_config = channel_map_for(m_channels);
@@ -421,7 +421,7 @@ public:
             throw exception_tagging_unsupported();
         }
 
-        if (m_pcm_mode) {
+        if (m_pcm.is_open()) {
             const joc_decode::Settings settings = joc_settings::current();
             info.info_set("codec", "PCM");
             info.info_set("codec_long", "PCM via ffmpeg (JOC binaural takeover)");
@@ -560,17 +560,17 @@ public:
     }
 
     void decode_initialize(unsigned flags, abort_callback& abort) {
-        (void)abort;
-        if (m_pcm_mode) {
+        if (m_pcm.is_open()) {
+            // open() already positioned the WAV. A replay reuses the same source
+            // and needs to rewind both the file and the binaural renderer.
+            if (m_pcm_initialized) seek_pcm(0.0, abort);
             m_settings = joc_settings::current();
             m_channels = 2;
             m_channel_config = channel_map_for(m_channels);
             m_buffer.resize(kRunFrames * m_channels);
-            m_frames_delivered = 0;
-            m_reported = false;
-            m_delivery_mismatches = 0;
             m_clipped_samples = 0;
             m_clip_reported = false;
+            m_pcm_initialized = true;
             joc_log::line("decoder: PCM takeover ready (binaural, ffmpeg only)");
             return;
         }
@@ -633,7 +633,7 @@ public:
     bool decode_run(audio_chunk& chunk, abort_callback& abort) {
         (void)abort;
         std::string error;
-        if (m_pcm_mode) {
+        if (m_pcm.is_open()) {
             const std::size_t pcm_frames = m_pcm.read(m_buffer.data(), kRunFrames, &error);
             if (pcm_frames == 0) {
                 if (!error.empty()) {
@@ -736,21 +736,13 @@ public:
     }
 
     void decode_seek(double seconds, abort_callback& abort) {
-        // Walking the syncframe index of a long file is the only part of a seek
-        // that can take a while, and it polls this.
-        if (m_pcm_mode) {
-            std::string error;
-            if (!m_pcm.seek(seconds, &error)) {
-                abort.check();
-                joc_log::line("decoder: PCM seek to %.6f s failed: %s", seconds, error.c_str());
-                throw exception_io_data(error.c_str());
-            }
-            m_frames_delivered = 0;
-            m_reported = false;
-            m_delivery_mismatches = 0;
+        if (m_pcm.is_open()) {
+            seek_pcm(seconds, abort);
             joc_log::line("decoder: PCM seek to %.6f s", seconds);
             return;
         }
+        // Walking the syncframe index of a long file is the only part of a seek
+        // that can take a while, and it polls this.
         m_engine.set_abort_check([&abort] { return !abort.is_aborting(); });
         std::string error;
         const bool ok = m_engine.seek(seconds, m_length, &error);
@@ -843,13 +835,25 @@ public:
     static bool g_is_low_merit() { return false; }
 
 private:
+    void seek_pcm(double seconds, abort_callback& abort) {
+        std::string error;
+        if (!m_pcm.seek(seconds, &error)) {
+            abort.check();
+            joc_log::line("decoder: PCM seek to %.6f s failed: %s", seconds, error.c_str());
+            throw exception_io_data(error.c_str());
+        }
+        m_frames_delivered = 0;
+        m_reported = false;
+        m_delivery_mismatches = 0;
+    }
+
     service_ptr_t<file> m_file;
     std::string m_path;
     pfc::string8 m_native_path;
     joc_decode::Settings m_settings;
     joc_decode::Engine m_engine;
     joc_pcm::Source m_pcm;
-    bool m_pcm_mode = false;
+    bool m_pcm_initialized = false;
     // Set by open(): a bare stream is read directly, an E-AC-3 track inside a
     // container is extracted by ffmpeg before it reaches the renderer.
     joc_decode::InputKind m_input_kind = joc_decode::InputKind::kBare;

@@ -47,6 +47,7 @@ private:
     bool decode_temp(const std::string& input_path, const std::string& ffmpeg,
                      unsigned audio_index, std::string* error);
     static bool parse_wav(std::FILE* file, Header* header, std::string* error);
+    bool position_wav(std::uint64_t frame, std::string* error);
     bool push_block(std::string* error);
 
     std::FILE* file_ = nullptr;
