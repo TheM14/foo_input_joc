@@ -23,19 +23,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if (-not (Test-Path -LiteralPath (Join-Path $TestBed 'foobar2000.exe'))) {
-    throw "no foobar2000.exe in $TestBed"
-}
-$exe = Join-Path $TestBed 'foobar2000.exe'
+. (Join-Path $PSScriptRoot 'portable_host.ps1')
+$exe = Get-PortableHostExecutable $TestBed $Platform
+$TestBed = Split-Path -Parent $exe
 
 # A leftover "running" marker makes the next start refuse to load components.
 $running = Join-Path $TestBed 'profile\running'
 if (Test-Path -LiteralPath $running) {
-    if (Get-Process foobar2000 -ErrorAction SilentlyContinue) {
-        throw 'a foobar2000 process is running; close it (or /exit) before starting a run'
-    }
-    Remove-Item -LiteralPath $running -Force
-    Write-Host 'cleared a stale profile\running marker'
+    throw "Check the existing test profile lock before starting: $running"
 }
 
 $arguments = @()
@@ -43,22 +38,16 @@ $arguments = @()
 # a space in it would reach foobar2000 as several arguments and nothing would play --
 # silently, which is the worst way for a test bed to fail.
 if ($Play) { $arguments += ($Play | ForEach-Object { '"' + $_ + '"' }) }
-$process = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
+$start = @{ FilePath = $exe; WorkingDirectory = $TestBed; WindowStyle = 'Hidden' }
+if ($arguments.Count) { $start.ArgumentList = $arguments }
+$process = Start-Process @start -PassThru
 Write-Host "started pid=$($process.Id) $($Play -join ', ')"
 Start-Sleep -Seconds $WaitSeconds
 
-if (-not $KeepRunning) {
-    & $exe /exit | Out-Null
-    Start-Sleep -Seconds 6
-    $left = Get-Process foobar2000 -ErrorAction SilentlyContinue
-    if ($left) {
-        # A component that still holds a decode thread can keep /exit from
-        # finishing.  Kill it, and clear the marker that the kill leaves behind,
-        # or the next start will refuse to load user components.
-        Write-Host 'exit did not finish; terminating and clearing the profile marker' -ForegroundColor Yellow
-        $left | Stop-Process -Force
-        Start-Sleep -Seconds 2
-        if (Test-Path -LiteralPath $running) { Remove-Item -LiteralPath $running -Force }
+if (-not $KeepRunning -and -not $process.HasExited) {
+    Start-Process -FilePath $exe -WorkingDirectory $TestBed -ArgumentList '/exit' -WindowStyle Hidden
+    if (-not $process.WaitForExit(15000)) {
+        throw "Test player did not exit (pid=$($process.Id)). Inspect the test profile and component log."
     }
 }
 

@@ -28,32 +28,29 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 
 $dll = Join-Path $projectRoot "build\$Platform\foo_input_joc.dll"
 if (-not (Test-Path -LiteralPath $dll)) { throw "build the $Platform DLL first: $dll is missing" }
-if (-not (Test-Path -LiteralPath (Join-Path $TestBed 'foobar2000.exe'))) {
-    throw "no foobar2000.exe in $TestBed"
-}
+. (Join-Path $PSScriptRoot 'portable_host.ps1')
+$exe = Get-PortableHostExecutable $TestBed $Platform
+$TestBed = Split-Path -Parent $exe
 
 # The core version decides the layout, and its own profile records it.
 $versionFile = Join-Path $TestBed 'profile\version.txt'
 $version = if (Test-Path -LiteralPath $versionFile) { (Get-Content -LiteralPath $versionFile -Raw).Trim() } else { '' }
 
 if (-not $Target) {
-    $appRelative = Test-Path -LiteralPath (Join-Path $TestBed 'configuration')
+    $appRelative = (Get-Item -LiteralPath $exe).VersionInfo.FileMajorPart -ge 2 -or
+                   (Test-Path -LiteralPath (Join-Path $TestBed 'configuration'))
     if ($version -match 'v(\d+)\.') { $appRelative = ([int]$Matches[1] -ge 2) }
     $root = if ($appRelative) { $TestBed } else { Join-Path $TestBed 'profile' }
     $Target = Join-Path $root 'user-components'
     Write-Host ("layout: {0} ({1}){2}" -f $(if ($appRelative) { 'app-relative' } else { 'profile-relative' }), $root, $(if ($version) { ", $version" } else { '' }))
 }
 
-# Portable profile: config stays inside the test bed instead of %APPDATA%.
-New-Item -ItemType File -Force -Path (Join-Path $TestBed 'portable_mode_enabled') | Out-Null
-
+# The renderer is linked into this DLL. Leave any existing model and preferences alone.
 $componentDir = Join-Path $Target 'foo_input_joc'
 New-Item -ItemType Directory -Force -Path $componentDir | Out-Null
 Copy-Item -LiteralPath $dll -Destination (Join-Path $componentDir 'foo_input_joc.dll') -Force
 
-# Drop the log of a previous run so what gets read next is this run only.
 $log = Join-Path $componentDir 'joc_decoder.log'
-if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
 
 Write-Host ("deployed {0} -> {1}" -f $dll, (Join-Path $componentDir 'foo_input_joc.dll')) -ForegroundColor Green
 Write-Host "log will be written to: $log"
