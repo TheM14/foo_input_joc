@@ -1,0 +1,39 @@
+# Standalone engine build. Does not build, deploy or replace the foobar2000 component.
+#
+#   pwsh -File tools/build_playback.ps1 -Platform x64
+#   pwsh -File tools/build_playback.ps1 -Platform Win32 -DekophonySource D:\src\Dekophony
+[CmdletBinding()]
+param(
+    [ValidateSet('Win32', 'x64')][string]$Platform = 'Win32',
+    [string]$DekophonySource
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$build = Join-Path $root "build\playback-$Platform"
+if ($DekophonySource) {
+    $DekophonySource = (Resolve-Path -LiteralPath $DekophonySource).Path
+    # Never reuse a developer checkout or its CMake cache in a release build.
+    $build += '-local'
+}
+
+$cmake = (Get-Command cmake.exe -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1).Source
+if (-not $cmake) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere) {
+        $cmake = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.CMake.Project `
+            -find 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe' |
+            Select-Object -First 1
+    }
+}
+if (-not $cmake) { throw 'Install the Visual Studio C++ CMake tools or put CMake 3.21+ on PATH.' }
+
+& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A $Platform `
+    "-DJOC_DEKOPHONY_SOURCE_DIR:PATH=$DekophonySource" '-DCMAKE_CONFIGURATION_TYPES=Release'
+if ($LASTEXITCODE) { throw "Playback configuration failed ($LASTEXITCODE)" }
+
+& $cmake --build $build --config Release --target dekophony_stream_static --parallel
+if ($LASTEXITCODE) { throw "Playback build failed ($LASTEXITCODE)" }
+
+Write-Host "MSBuild property sheet: $build\lib\Release\DekophonyPlayback.props"
