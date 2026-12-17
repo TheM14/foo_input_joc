@@ -14,7 +14,7 @@
 
 // Kept in one place: the string reported to foobar2000 and written to the log
 // must not drift apart.
-#define JOC_VERSION "0.6.4"
+#define JOC_VERSION "1.0.0"
 
 DECLARE_COMPONENT_VERSION("JOC Decoder (powered by Dekophony)", JOC_VERSION,
                           "Plays E-AC-3 JOC (Dolby Atmos) using Rosella binaural rendering "
