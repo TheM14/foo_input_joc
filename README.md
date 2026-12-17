@@ -1,164 +1,142 @@
-# foo_input_joc — foobar2000 的 E-AC-3 JOC 输入组件
+# foo_input_joc
 
-[English](README.en.md) · [安装](#安装) · [设置](#设置) · [构建](#构建) · [已知限制](#已知限制)
+[English](README.en.md) · [下载安装包](https://github.com/TheM14/foo_input_joc/releases) · [安装与首次播放](#installation-and-first-playback) · [设置](#settings) · [声道顺序](#speaker-layouts-and-channel-order) · [常见问题](#troubleshooting) · [构建](#building-from-source)
 
-foobar2000 输入组件，播放 **E-AC-3 JOC（Dolby Atmos）** 文件：从 E-AC-3 同步帧里取出 JOC
-对象与 OAMD 元数据，与 ffmpeg 解出的核心 PCM（按 `joc_dmx_config_idx` 为 5.1 或 7 通道）配对后实时渲染，输出双耳（HRTF）或
-2.0 到 9.1.6 的扬声器布局。`foo_input_joc.dll` 静态链接 [Dekophony](https://github.com/TheM14/Dekophony)，播放还需要 FFmpeg。
+**foo_input_joc** 是 Windows 版 foobar2000 的输入组件，可以播放本地文件中的 **E-AC-3 JOC（Dolby Atmos）** 音轨。它将音频对象渲染为 48 kHz PCM，供耳机或最多 16 声道的扬声器系统播放。组件不提供 Atmos 码流直通。
 
-输入是裸流 `.eac3` / `.ec3`，或容器里的 E-AC-3 JOC 轨道（`.mp4` `.m4a` `.m4b` `.m4p`
-`.m4r` `.mov` `.mkv` `.mka` `.webm`）。默认将非 JOC 文件交回 foobar2000。启用普通 PCM 接管后，支持的非 JOC 文件会通过 FFmpeg 解码。
+| 使用场景 | 在组件里选择 | 输出 | 需要 Rosella 模型 |
+|---|---|---|---|
+| 用耳机听 JOC | 双耳（HRTF） | 双耳立体声 | 是 |
+| 用音箱听 JOC | 扬声器布局 | 2.0 至 9.1.6 | 否 |
+| 用耳机听普通立体声或环绕声 | [接管普通 PCM 源](#pcm-takeover) | 双耳立体声 | 是 |
 
-## 环境要求
+组件负责识别文件、选择音轨、控制播放和向 foobar2000 交付音频。FFmpeg 解码基础音频，[Dekophony](https://github.com/TheM14/Dekophony) 利用 JOC 数据和对象元数据还原音频对象，再由 Rosella 或 Dolby Equal-Power 渲染器生成输出。Dekophony 已静态链接到 `foo_input_joc.dll`，无需单独安装。
 
-* foobar2000 1.6（32 位）或 2.x（32 位与 64 位）。
-* 一个 `ffmpeg` 可执行文件，默认从 `PATH` 找，设置页可以指定路径。
-* 双耳输出需要一份 HRTF 数据文件。**本仓库不附带**，见 [HRTF 数据](#hrtf-数据)。
+<a name="installation-and-first-playback"></a>
 
-## 安装
+## 安装与首次播放
 
-从 [Releases](../../releases) 下载对应架构的包（`v*` 标签触发的 CI 会把两个架构都附上去），
-或按[构建](#构建)自行打出 `dist\` 下的产物；文件名都是
-`foo_input_joc-<版本>-<架构>.fb2k-component`。把它拖到 foobar2000 上，或用
-Preferences → Components → Install 安装，然后重启。1.6 和 2.x 32 位用 `-x86`，2.x 64 位用
-`-x64`。
+1. **按 foobar2000 的位数选包。** foobar2000 1.6 和 32 位 2.x 使用 `-x86.fb2k-component`，64 位 2.x 使用 `-x64.fb2k-component`。在 **Preferences → Components → Install** 中选择[安装包](https://github.com/TheM14/foo_input_joc/releases)，应用后重启。组件列表中应出现 **JOC Decoder (powered by Dekophony)**。
+2. **配置 FFmpeg。** 自行准备 [FFmpeg](https://ffmpeg.org/download.html) 的 Windows 版本。打开 **Preferences → Tools → JOC 解码器**。若 `ffmpeg` 已在 `PATH` 中，保留默认值即可。否则在 **ffmpeg.exe** 中填写完整路径，例如 `C:\Tools\ffmpeg\bin\ffmpeg.exe`。
+3. **选择输出。** 默认使用双耳模式。在 **HRTF 文件** 中选择自备的 Rosella `.personalized_headphone` 模型。模型已包含房间响应。路径留空时，组件会在 DLL 所在目录下查找 `HRTF\binaural.personalized_headphone`。**还没有模型时，可先选择扬声器布局 2.0 播放 JOC**，并保持普通 PCM 接管关闭。
+4. **设置解码器优先级。** 在 **Preferences → Decoding** 中，把 **JOC decoder (E-AC-3 JOC / Dolby Atmos)** 移到 **foobar2000 MP4 Demuxer** 和 **foobar2000 Matroska/WebM Reader** 之前。这样组件才有机会检查容器里的音轨。应用设置并重新打开文件。
 
-手工安装就把 `foo_input_joc.dll` 放进当前版本会读取的 `user-components` 子目录：
+打开曲目的 **Properties**，若编码格式显示 **`E-AC-3 JOC`**，说明组件已识别出 JOC 音轨。`joc_render` 会显示双耳模式或扬声器布局。双耳模式输出两个声道是正常的。已入库的文件可能需要先执行 **Reload info** 刷新缓存。
 
-| foobar2000 | 目录 |
+## 支持的输入
+
+| 文件类型 | 扩展名 |
 |---|---|
-| 1.6 | `<profile>\user-components\foo_input_joc\` |
-| 2.x | `<app>\user-components\foo_input_joc\`（portable 模式同样如此） |
+| E-AC-3 裸流 | `.eac3` `.ec3` |
+| MP4 / MOV | `.mp4` `.m4a` `.m4b` `.m4p` `.m4r` `.mov` |
+| Matroska / WebM | `.mkv` `.mka` `.webm` |
 
-子目录是必须的——DLL 直接躺在 `user-components\` 下不会被扫描；放进当前版本不读的目录，或
-架构不对，都会**静默忽略**，不会有任何提示。
+组件会检查音轨是否包含 JOC 数据，支持六声道或八声道基础音频。多音轨容器中，组件检查找到的第一条 E-AC-3 音轨，不提供手动选轨。`joc_container` 和日志中的 `audio track` 从 0 开始计数。若 JOC 位于另一条 E-AC-3 音轨，可先将该轨单独封装到受支持的容器中。
 
-`tools/deploy.ps1 -TestBed <portable foobar2000>` 是上面手工步骤的脚本版；
-`tools/run.ps1 -TestBed <路径> -Play <文件>` 可以无人值守播放并把日志打出来。让 foobar2000
-通过 `/exit` 正常退出：被强杀的实例会在 `<profile>\running` 留下标记，下次启动会拒绝加载任何
-用户组件。
+默认情况下，非 JOC 文件交给 foobar2000 的其他解码器。组件不接管传输流（`.ts`、`.m2ts`）或 DSD 文件（`.dsf`、`.dff`），也不提供 ADM BWF 导出。
 
-### 容器需要调一次解码器顺序
+<a name="pcm-takeover"></a>
 
-foobar2000 按 Preferences → **Decoding** 里的顺序询问解码器，内置的容器读取器也在那张表里。
-如果它排在前面接到 MP4 / Matroska 文件，文件就被它拿走，JOC 对象随之丢失——于是听起来只是
-普通 E-AC-3。
+## 普通 PCM 接管
 
-所以要把 **JOC decoder (E-AC-3 JOC / Dolby Atmos)** 提到 **foobar2000 MP4 Demuxer** 与 **foobar2000
-Matroska/WebM Reader** 之前。裸流 `.eac3` / `.ec3` 不受这个顺序影响。
+如果希望把普通立体声、5.1 或 7.1 音频渲染到耳机，可启用 **接管普通 PCM 源（ffmpeg 解码）**。在 **Preferences → Decoding** 中，还需将 JOC 解码器移到相应格式的解码器之前。只听 JOC 时可以保持关闭。
+
+启用后，组件也会尝试接管上表中未检测到 JOC 的音轨，以及下列扩展名的文件。能否播放取决于 FFmpeg 的解码能力和音轨声道数。
+
+| 类型 | 扩展名 |
+|---|---|
+| 音频文件 | `.wav` `.aif` `.aiff` `.au` `.snd` `.caf` |
+| 无损压缩 | `.flac` `.wv` `.ape` `.tta` |
+| 其他音乐格式 | `.mp3` `.aac` `.ogg` `.opus` `.wma` `.mpc` |
+| 影院音频 | `.ac3` `.dts` `.dtshd` `.dtsma` `.thd` `.mlp` `.truehd` |
+
+- **渲染方式。** 组件按解码后的 2、6、8 个声道分别映射为 2.0、5.1、7.1 的固定声源。TrueHD / MLP 也按普通声道处理，TrueHD Atmos 的对象信息不会保留。
+- **输出限制。** 这条路径始终使用 Rosella 模型，交付 48 kHz 双声道 float32。扬声器布局、强制 int24、侧后环绕交换和 Dialnorm 均不适用。
+- **启动与磁盘占用。** FFmpeg 需要支持 SoX Resampler（`libsoxr`）。组件先将整条音轨解码为临时 WAV，再开始播放。10 分钟八声道音频约占 879 MiB。跳转和重播复用该文件，关闭音源时自动删除。扫描媒体库时也可能触发整轨解码。
+
+<a name="settings"></a>
 
 ## 设置
 
-Preferences → Tools → **JOC 解码器**：
+在 **Preferences → Tools → JOC 解码器** 中修改。应用后重新打开曲目，以便按新设置创建渲染器。
 
-* **输出** —— **双耳（HRTF）**，或 **扬声器布局**：2.0 到 9.1.6，布局名与声道顺序见[下表](#扬声器布局与声道顺序)；
-* **双耳模式**（near / mid / far）与房间**尾音**秒数；
-* **HRTF** —— **Rosella 个性化模型**。路径留空表示用默认位置
-  `<组件目录>\HRTFinaural.personalized_headphone`；
-* **增益** —— 开关加 dB 值。双耳渲染在核心混音不削顶的素材上也可能超过满刻度，衰减放在这里；
-* **强制 24bit 输出（int24）** —— 默认关闭，交付 float32。打开后，交付前按内核写 WAV 的 int24
-  规则量化（截到 ±1 → ×8388607 → 截断），超范围的样本被截断到边缘、次数记进日志；组件同时把该
-  文件的技术信息报成 24bit 定点。渲染本身仍是 float32，这一项说的是交付给 foobar2000 的采样精度，
-  不是输出设备的位深（那个在 Preferences → Output 里设置）。**切换这个开关后要刷新文件信息**
-  （Properties → Reload info，或把文件从媒体库移除后重新加入）：foobar2000 按文件缓存技术信息，
-  缓存没刷新时 Properties 与转换器仍按旧的 32bit 浮点判断，会提示"编码器不支持浮点输入"。
-* **交换侧环绕与后环绕声道** —— 默认关闭。打开后，交付前把 `Ls` 与 `Lrs`、`Rs` 与 `Rrs`
-  对调（7.1 里是 5↔7、6↔8，从 1 数）。只在这种布局同时有侧环绕和后环绕时生效：
-  6.0、7.1、7.1.2、7.1.4、9.1.4、9.1.6；5.1.2/5.1.4 的后两个槽位是天空声道，不会被误换。
-  它只改交付 PCM 的声道顺序，不动解码、对象位置与布局定义，float32 与 int24 交付都生效。
-* **接管普通 PCM 源（ffmpeg 解码）** —— 默认关闭。打开后接管
-  `wav/flac/mp3/aac/ogg/opus/wma/aif/aiff/ac3/dts/dtshd/dtsma/wv/ape/tta/mpc/au/snd/caf/thd/mlp/truehd`，
-  由 FFmpeg 解码到 48 kHz float32，再由 Rosella 将 2.0、5.1 或 7.1 输入渲染为双耳音频。这条路径始终交付 float32。
-  此时不再把这个文件交给其他解码器。TrueHD/MLP 也接管；带 Atmos 的 TrueHD 经 ffmpeg 解成 PCM 后对象信息会丢失，暂按普通多声道处理。TrueHD 在 MKV 等容器里同样走容器回退，不受扩展名列表限制。DSD（`.dsf/.dff`）不在接管范围。
-  `.mp4/.m4a/.mkv/.mka/.mov/.webm` 仍先做 JOC 检测，启用接管后支持的非 JOC 音轨可交给 FFmpeg 解码。
-  如果内置解码器在 foobar2000 的 input priority 里排在前面，WAV/AC3/MP3 等文件会先被内置解码器拿走，
-  本组件不会收到 open 调用；需要把 **JOC decoder** 提到对应内置解码器之前。
-* **Dolby Dialnorm 响度均衡（-31 dBFS）** —— 默认关闭。打开后只对 ffmpeg 解码的 E-AC-3 5.1 core 施加 `-target_level -31`，
-  用于按码流 dialnorm 做响度均衡；普通 PCM 和 7 声道 core 不受影响。
-* **ffmpeg.exe** 可执行文件路径。
-* **界面语言** —— **跟随系统** / **简体中文** / **English**。设置页的全部文字、状态行和用户可见的
-  错误信息都用这一项选定的语言，切换后立刻生效；选择存在组件自己的配置里。"跟随系统"按 Windows 的
-  界面语言决定：中文（含繁体）用简体中文，其它语言用英文。这一项只影响界面文字，解码与渲染不读它。
+| 选项 | 默认值 | 作用 |
+|---|---|---|
+| 输出 / 扬声器布局 | 双耳，预选 7.1 | JOC 使用耳机双耳渲染，或按[所选布局](#speaker-layouts-and-channel-order)输出。 |
+| HRTF 文件 | 留空 | 指定 Rosella 模型。留空时使用[默认路径](#installation-and-first-playback)。 |
+| 双耳模式 | `mid` | 选择模型中的听音距离，`near` 较近，`far` 较远。 |
+| 房间尾音（秒） | 5 | 控制双耳渲染结束后的房间响应。填 0 仍使用默认的 5 秒。已知时长会限制实际输出长度。 |
+| 应用增益 | 开启，0 dB | 调整渲染增益。若峰值过高，可填负值留出余量。关闭后按 0 dB 处理。 |
+| Dolby Dialnorm 响度均衡 | 关闭 | 按码流中的对白响度信息调整电平，目标为 −31 dBFS。仅对六声道 JOC 基础音频生效。 |
+| 强制 24bit 输出（int24） | 关闭 | JOC 默认交付 float32。开启后交付定点 int24，超出满刻度的样本会被截断并计入日志。 |
+| 交换侧环绕与后环绕声道 | 关闭 | 仅在同时包含两对环绕声道的扬声器布局中交换这两对输出。 |
+| 接管普通 PCM 源 | 关闭 | 将支持的非 JOC 音频送入[双耳渲染](#pcm-takeover)。 |
+| ffmpeg.exe | `ffmpeg` | 指定可执行文件，或使用 `PATH` 中的 FFmpeg。 |
+| 界面语言 | 跟随系统 | 可选简体中文或 English。跟随系统时，中文 Windows 界面使用简体中文，其余使用英文。 |
 
-页面上的控件都不禁用，状态行会说明当前生效的是什么。中文页面的控件名与上表一致，英文页面是同一些
-控件的译文（例如 **Output**、**Speaker layout**、**Binaural mode**、**HRTF file**、**Apply gain**）。
-
-### HRTF 数据
-
-Rosella 个性化耳机模型（`HRTF\binaural.personalized_headphone`）由用户提供，模型内含房间响应。
-扬声器布局不需要 HRTF。双耳渲染缺少 HRTF 时会报错并指出它找的是哪个文件。
+<a name="speaker-layouts-and-channel-order"></a>
 
 ## 扬声器布局与声道顺序
 
-关闭侧后环绕交换时，组件按下表顺序交付 PCM。
+下表从第 1 声道开始，列出关闭侧后环绕交换时的实际 PCM 顺序。**相同声道数可以对应不同布局**，例如 7.1 和 5.1.2 都有八个声道。多声道属性只声明声道数，播放时使用 foobar2000 对该声道数的默认掩码。请按下表核对播放器、ASIO 或设备的通道分配。
 
-| 布局 | 声道顺序 |
+| 布局 | 声道数 | 输出顺序 |
+|---|---:|---|
+| 2.0 | 2 | `L R` |
+| 3.1 | 4 | `L R C LFE` |
+| 4.0 | 4 | `L R Lrs Rrs` |
+| 5.1 | 6 | `L R C LFE Ls Rs` |
+| 6.0 | 6 | `L R Ls Rs Lrs Rrs` |
+| 7.1 | 8 | `L R C LFE Lrs Rrs Ls Rs` |
+| 5.1.2 | 8 | `L R C LFE Ls Rs Ltm Rtm` |
+| 5.1.4 | 10 | `L R C LFE Ls Rs Ltf Rtf Ltr Rtr` |
+| 7.1.2 | 10 | `L R C LFE Lrs Rrs Ls Rs Ltm Rtm` |
+| 7.1.4 | 12 | `L R C LFE Lrs Rrs Ls Rs Ltf Rtf Ltr Rtr` |
+| 9.1.4 | 14 | `L R C LFE Lrs Rrs Ls Rs Ltf Rtf Ltr Rtr Lw Rw` |
+| 9.1.6 | 16 | `L R C LFE Lrs Rrs Ls Rs Ltf Rtf Ltr Rtr Ltm Rtm Lw Rw` |
+
+`L` / `R` 表示左 / 右，`C` 为中置，`LFE` 为低频效果。后缀 `s`、`rs`、`w` 分别表示侧环绕、后环绕、前方宽声道，`tf`、`tm`、`tr` 分别表示顶部前方、中间、后方。
+
+开启交换后，`Ls` 与 `Lrs`、`Rs` 与 `Rrs` 对调。例如 7.1 的第 5、6 声道与第 7、8 声道互换。5.1.2 的最后两个声道是顶部声道，不参与交换。
+
+<a name="troubleshooting"></a>
+
+## 常见问题
+
+| 现象 | 排查方法 |
 |---|---|
-| 2.0 | L, R |
-| 3.1 | L, R, C, LFE |
-| 4.0 | L, R, Lrs, Rrs |
-| 5.1 | L, R, C, LFE, Ls, Rs |
-| 6.0 | L, R, Ls, Rs, Lrs, Rrs |
-| 7.1 | L, R, C, LFE, Lrs, Rrs, Ls, Rs |
-| 5.1.2 | L, R, C, LFE, Ls, Rs, Ltm, Rtm |
-| 5.1.4 | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltr, Rtr |
-| 7.1.2 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltm, Rtm |
-| 7.1.4 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltf, Rtf, Ltr, Rtr |
-| 9.1.4 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltf, Rtf, Ltr, Rtr, Lw, Rw |
-| 9.1.6 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltf, Rtf, Ltr, Rtr, Ltm, Rtm, Lw, Rw |
+| 组件未出现在列表中 | 核对播放器位数和安装包。手动安装时将 `foo_input_joc.dll` 放在 `user-components\foo_input_joc\` 下。1.6 通常从配置目录加载，2.x 从程序目录加载。 |
+| 容器只显示普通 E-AC-3 或 PCM | 先检查[解码器顺序](#installation-and-first-playback)，再核对 `joc_container` 或日志里的选轨记录。`binaural (PCM takeover)` 表示当前使用普通 PCM 接管。 |
+| 找不到模型或无法开始播放 | 确认 FFmpeg 路径指向 `ffmpeg.exe`，检查模型路径和文件权限。用扬声器 2.0 测试同一条 JOC 音轨，可以排除对耳机模型的依赖。 |
+| 开启 int24 后转换器仍提示浮点输入 | 对 JOC 文件执行 **Properties → Reload info**。设备位深由 **Preferences → Output** 单独控制。普通 PCM 接管始终交付 float32。 |
+| 进度条时长与音轨长度不同 | 容器提供总时长时，组件采用该时长。视频和所选音轨的结束时间可能不同。时长未知时，双耳模式可能额外播放一段房间尾音。 |
+| 长文件跳转耗时，或跳转后一瞬与连续播放不同 | JOC 跳转时会从目标之前最多 64 个同步帧处开始渲染，容器内的元数据还要从头读取。普通 PCM 会从目标位置重新开始渲染。 |
+| 能读标签但无法保存 | 标签读写交给支持原格式的其他组件。裸流可读取 ID3v2、APEv2 和 ID3v1，组件自身不写入裸流标签。 |
 
-`4.0` 是本项目补充的 Quad 布局（传统 Quad 的 `FL FR BL BR`），声道为 `L R Lrs Rrs`：前后各一对，
-既没有中置也没有 LFE——对象在正前方时由左右两只音箱合成幻像中置，输入里的 LFE 在这种布局下没有
-输出声道，按渲染器规则不会混入其它声道。
+复现问题后，请在**重启播放器前**复制 DLL 旁的 `joc_decoder.log`。每次启动会重新写入该文件，达到 16 MiB 后保留一份 `joc_decoder.log.1`。反馈时请附上播放器和组件版本、输出设置及相关日志片段，并隐去私人路径。
 
-Properties 只声明声道数。播放时使用 foobar2000 对应声道数的默认掩码，部分布局的物理位置无法用该掩码准确表达。
-请按表中的声道编号核对播放器、ASIO 或设备路由。开启侧后环绕交换后，表中的 `Ls` 与 `Lrs`、`Rs` 与 `Rrs` 对调。
+<a name="building-from-source"></a>
 
-配置里的布局名按上表读取；无法识别的名字会记一条日志并回落到 `7.1`。
+## 从源码构建
 
-## 构建
+Windows 下需准备 Git、PowerShell 7、7-Zip、Visual Studio 2022 的「使用 C++ 的桌面开发」工作负载、Windows SDK 和 CMake 3.21 或更新版本。可使用 Visual Studio 附带的 CMake 工具。
 
 ```powershell
+git clone https://github.com/TheM14/foo_input_joc.git
+Set-Location foo_input_joc
 git submodule update --init -- third_party/dekophony
-pwsh -File tools/setup_sdk.ps1          # 官方 SDK 拉进 SDK/，固定到 target 1.5/1.6
-pwsh -File tools/build.ps1              # Win32 -> build\Win32\foo_input_joc.dll
-pwsh -File tools/build.ps1 -Platform x64
+pwsh -File tools/setup_sdk.ps1
+pwsh -File tools/package.ps1
+pwsh -File tools/build_tests.ps1 -Platform Win32 -Test
 pwsh -File tools/build_tests.ps1 -Platform x64 -Test
-pwsh -File tools/package.ps1            # 两个架构，打包到 dist\*.fb2k-component
 ```
 
-构建需要 Git、Visual Studio 2022 的 C++ 桌面开发工具和 CMake 3.21 或更高版本。
-`tools/build.ps1` 先用 CMake 编译锁定的 Dekophony，再用 MSBuild 构建 `Release-Static` 组件，使用 `/MT` 和 `/fp:precise`。
-本地联调可以给构建和测试脚本传 `-DekophonySource <源码目录>`，打包始终使用锁定的子模块。
-开发用的 `JOC_*` 环境变量见 `src/settings.cpp`。
+`setup_sdk.ps1` 下载 foobar2000 SDK 至 `SDK\`，默认目标 API 为 80。`package.ps1` 用 CMake 构建静态播放库，再用 MSBuild 构建 `Release-Static` 组件，在 `dist\` 生成 x86 和 x64 安装包。测试会读取对应架构的组件资源，因此先构建组件再运行测试。
 
-排查问题看 DLL 旁边的 `joc_decoder.log`；组件启动时会把自己的版本、核心版本、日志路径写在
-里面。日志按**字节**封顶：单个文件写满 16 MiB 就滚到同目录的 `joc_decoder.log.1`（覆盖上一次
-滚动，不累积），所以两份加起来不超过 32 MiB，最新的内容始终在 `joc_decoder.log`。滚动之后版本
-信息会重写一遍。媒体库扫描会给库里每个容器写日志，体量主要来自这里。
-
-## 已知限制
-
-* 不实现 ADM BWF 输出。
-* 扬声器布局到 9.1.6（16 声道）为止；内核输出上限就是 16 声道，见
-  [扬声器布局与声道顺序](#扬声器布局与声道顺序)。
-* 多声道布局在 Properties 里不声明扬声器位置，播放时的块内映射只是 foobar2000 对该声道数的
-  默认值；输出映射要按声道编号自行完成（同上）。
-* `joc_dmx_config_idx` 全部五个档位都支持：取床按音频帧配对，床通道数由档位决定（0/3
-  为 6 通道，1/2/4 为 8 通道），ffmpeg 只在 6 通道档位传 `-ac 6`。AC-3 核心 + 依赖子流
-  （`strmtyp=1`）与"首个音频帧没有 JOC"都按正常情况处理。
-* 容器只有在它排在内置容器读取器之前时才会被接管（见[安装](#容器需要调一次解码器顺序)）；核心
-  不允许某个解码器去要一个已经被别的条目拿走的文件。这类文件的标签也仍旧归那个读取器。
-* 裸流 `.eac3` / `.ec3` 的标签（流前面的 ID3v2，或后面的 APEv2/ID3v1）**能读不能写**：没有
-  组件声明可以写裸 E-AC-3，为插入标签重写整个文件也不是本组件该做的事。
-* 传输流（`.ts`、`.m2ts`）不接管。
-* **强制 24bit 输出**只改变解码器交付的采样精度：交付的 int24 会被 foobar2000 转成它内部的
-  浮点，输出设备用什么位深仍由 Preferences → Output 决定，组件不能替它选。超出 ±1 的样本按内核
-  的 `continue` 策略截断（双耳渲染可能超过满刻度，需要衰减时用 **Gain**）。
-* 已知时长时，组件会限制双耳尾声的交付长度。时长未知时可能听到额外的房间尾声。
-* JOC 跳转会预卷最多 64 帧。容器内的元数据需要从头读取，靠近文件末尾的跳转可能更慢。
-  普通 PCM 跳转直接从目标位置重新渲染，两种模式下的跳转结果都可能与连续播放不同。
+- **已有工作区**　在切换提交后重新执行上面的 `git submodule update` 命令。正式构建要求 `third_party/dekophony` 干净且与主仓库锁定的提交一致。
+- **单架构开发**　执行 `pwsh -File tools/build.ps1 -Platform x64` 生成 `build\x64\foo_input_joc.dll`。32 位目标使用 `Win32`。本地联调可以给 `build.ps1` 和 `build_tests.ps1` 传入 `-DekophonySource <源码目录>`。
+- **播放测试**　`tools/deploy.ps1` 和 `tools/run.ps1` 用于独立的便携版 foobar2000。用 `-TestBed` 指定测试目录，`-Platform` 选择架构，运行时通过 `-Play` 指定文件。开发用的 `JOC_*` 环境变量见 `src/settings.cpp`。
 
 ## 许可
 
-组件和静态链接的 Dekophony 均采用 [MIT 许可](LICENSE)。另见[第三方声明](THIRD_PARTY_NOTICES.md)。
+组件与静态链接的 Dekophony 均采用 [MIT 许可证](LICENSE)。标准数据来源、模型说明等见[第三方声明](THIRD_PARTY_NOTICES.md)。
