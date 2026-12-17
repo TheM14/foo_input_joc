@@ -16,10 +16,9 @@
 // must not drift apart.
 #define JOC_VERSION "0.6.4"
 
-DECLARE_COMPONENT_VERSION("JOC decoder (E-AC-3 JOC)", JOC_VERSION,
-                          "Plays E-AC-3 JOC (Dolby Atmos) files: the JOC objects are "
-                          "rendered to binaural (SOFA or Rosella HRTF) or to a speaker "
-                          "layout up to 9.1.6.");
+DECLARE_COMPONENT_VERSION("JOC Decoder (powered by Dekophony)", JOC_VERSION,
+                          "Plays E-AC-3 JOC (Dolby Atmos) using Rosella binaural rendering "
+                          "or speaker layouts up to 9.1.6.");
 
 // Refuses to run when the file has been renamed; the troubleshooter relies on it.
 VALIDATE_COMPONENT_FILENAME("foo_input_joc.dll");
