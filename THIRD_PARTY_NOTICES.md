@@ -1,11 +1,11 @@
 # Third-party notices / 第三方通知
 
-本文件记录 64-QMF / 77-hybrid 滤波器组表（`kernel/src/hrtf/public_filterbank.h`、
-`kernel/src/joc_core/qmf_tables.h`）与 JOC Huffman 表
-（`kernel/src/joc_bitstream/joc_huffman_tables.h`）的公开标准来源，以及 HRTF 数据与
+本文件记录 64-QMF / 77-hybrid 滤波器组表（`module/rosella_binaural_renderer/src/public_filterbank_tables.cpp`、
+`module/joc_rebuilder/src/qmf_tables.h`）与 JOC Huffman 表
+（`module/joc_rebuilder/src/bitstream/joc_huffman_tables.h`）的公开标准来源，以及 HRTF 数据与
 专利的边界说明。
 
-`kernel/` 整体是 JustOneCacophonyCXX 1.3.4 的逐字副本。
+组件静态链接 [Dekophony](https://github.com/TheM14/Dekophony)。以下模块路径均相对于 `third_party/dekophony/`，对应版本由 Git 子模块锁定。
 
 ## 公开标准来源
 
@@ -42,16 +42,15 @@ $$
 
 ### AC-3 / E-AC-3 传输层与通道码表
 
-`kernel/src/eac3_transport/eac3_reader.cpp` 的 AC-3 同步帧长度表由 A/52 的
+`module/eac3_decoder/src/eac3_reader.cpp` 的 AC-3 同步帧长度表由 A/52 的
 `fscod`/`frmsizecod` 比特率表换算得到（48/44.1/32 kHz 三列），E-AC-3 帧长用标准
-`frmsiz` 字段；`kernel/src/joc_bitstream/joc_parser.cpp` 的 16 bit `chanmap` 位表与
+`frmsiz` 字段；`module/joc_rebuilder/src/bitstream/joc_parser.cpp` 的 16 bit `chanmap` 位表与
 A/52 `acmod` 通道序来自 **ATSC A/52 Annex E**（等同 ETSI TS 102 366 Annex E）的
 Table E2.5 / `chanmap` 定义。这些表是按公开标准写的数值，不含任何第三方实现代码。
 
-## HRTF 数据与 `.jochrtf`
+## Rosella 个性化模型
 
-`.jochrtf` 含有特定源 SOFA/HRTF 数据集的变换系数与 delay；其使用、复制与再分发仍受源
-数据集许可约束，权限不明确时应作为私有 cache 保存。本仓库不分发任何 HRTF 数据集。
+用户自行提供 `.personalized_headphone` 文件。该模型包含听者的 HRTF 与房间响应，组件安装包不分发这些数据。
 
 ## 专利说明
 

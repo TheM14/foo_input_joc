@@ -5,14 +5,12 @@
 A foobar2000 input component for **E-AC-3 JOC (Dolby Atmos)** files: the JOC object and OAMD
 metadata is taken from the E-AC-3 syncframes and paired with the core PCM that ffmpeg decodes
 (5.1 or 7 channels, following `joc_dmx_config_idx`), then rendered in real time to headphones
-(HRTF) or to a speaker layout from 2.0 up to 9.1.6. The
-rendering core is compiled into the component, so there is nothing to install beside
-`foo_input_joc.dll`.
+(HRTF) or to a speaker layout from 2.0 up to 9.1.6. `foo_input_joc.dll` links
+[Dekophony](https://github.com/TheM14/Dekophony) statically. Playback also requires FFmpeg.
 
 Input is a bare `.eac3` / `.ec3` stream, or an E-AC-3 JOC track inside a container (`.mp4`
-`.m4a` `.m4b` `.m4p` `.m4r` `.mov` `.mkv` `.mka` `.webm`). A file without JOC is not claimed:
-plain AC-3 / E-AC-3, a container whose audio track is AAC, and transport streams are all handed
-back to foobar2000 and play through the decoder it would have used anyway.
+`.m4a` `.m4b` `.m4p` `.m4r` `.mov` `.mkv` `.mka` `.webm`). By default the component returns
+non-JOC files to foobar2000. With PCM takeover enabled, it decodes supported non-JOC files through FFmpeg.
 
 ## Requirements
 
@@ -52,7 +50,7 @@ foobar2000 asks the decoders in the order shown in Preferences → **Decoding**,
 container readers are in that list. When one of them is offered an MP4 or Matroska file first, it
 takes the file and the JOC objects are lost — such a file then plays as plain E-AC-3.
 
-So move **JOC decoder (E-AC-3 JOC)** above **foobar2000 MP4 Demuxer** and **foobar2000
+So move **JOC decoder (E-AC-3 JOC / Dolby Atmos)** above **foobar2000 MP4 Demuxer** and **foobar2000
 Matroska/WebM Reader** in that list. Bare `.eac3` / `.ec3` files do not depend on the order.
 
 ## Settings
@@ -78,10 +76,13 @@ Preferences → Tools → **JOC decoder**:
 * **Swap side and rear channels** — off by default. When on, `Ls` and `Lrs`, and
   `Rs` and `Rrs`, are exchanged just before the PCM is handed over (5↔7 and 6↔8
   counting from one in 7.1). It only applies to layouts that carry both a side and
-  a rear pair — 7.1, 7.1.2, 7.1.4, 9.1.4 and 9.1.6 — so the top channels in the
+  a rear pair — 6.0, 7.1, 7.1.2, 7.1.4, 9.1.4 and 9.1.6 — so the top channels in the
   last two slots of 5.1.2 and 5.1.4 are never touched. Only the delivered channel
   order changes; decoding, object positions and the layout table are untouched,
   and both the float32 and the int24 delivery carry the swap.
+* **Take over PCM sources (FFmpeg)** uses FFmpeg to decode supported files to 48 kHz float32
+  and Rosella to render stereo, 5.1 or 7.1 inputs to headphones. Delivery stays float32 in this mode.
+* **Dolby Dialnorm** applies the target level of −31 dBFS to the six-channel JOC bed only.
 * the **ffmpeg.exe** executable to use.
 * **Language** — **Follow system** / **简体中文** / **English**. Every string on the page, the status
   lines and the errors a user can see use the selected language, and switching takes effect
@@ -96,14 +97,13 @@ HRTF 文件, 增益.
 
 ### HRTF data
 
-A personalised headphone model (`HRTF\binaural.personalized_headphone`) is supplied by whoever
-runs the component, and is listed in `.gitignore` so it cannot be committed by accident. Speaker layouts
+Supply a Rosella personalized headphone model (`HRTF\binaural.personalized_headphone`).
+The model includes its own room response. Speaker layouts
 need none. Binaural rendering without an HRTF fails with a message naming the file it looked for.
 
 ## Speaker layouts and channel order
 
-The PCM this component hands to foobar2000, and the multichannel WAV files the Converter writes,
-follow the renderer's channel order:
+With side/rear swapping off, the component delivers PCM in the following order.
 
 | Layout | Channel order |
 |---|---|
@@ -111,36 +111,24 @@ follow the renderer's channel order:
 | 3.1 | L, R, C, LFE |
 | 4.0 | L, R, Lrs, Rrs |
 | 5.1 | L, R, C, LFE, Ls, Rs |
-| 7.1 | L, R, C, LFE, Ls, Rs, Lrs, Rrs |
+| 6.0 | L, R, Ls, Rs, Lrs, Rrs |
+| 7.1 | L, R, C, LFE, Lrs, Rrs, Ls, Rs |
 | 5.1.2 | L, R, C, LFE, Ls, Rs, Ltm, Rtm |
 | 5.1.4 | L, R, C, LFE, Ls, Rs, Ltf, Rtf, Ltr, Rtr |
-| 7.1.2 | L, R, C, LFE, Ls, Rs, Lrs, Rrs, Ltm, Rtm |
-| 7.1.4 | L, R, C, LFE, Ls, Rs, Lrs, Rrs, Ltf, Rtf, Ltr, Rtr |
-| 9.1.4 | L, R, C, LFE, Ls, Rs, Lrs, Rrs, Lw, Rw, Ltf, Rtf, Ltr, Rtr |
-| 9.1.6 | L, R, C, LFE, Ls, Rs, Lrs, Rrs, Lw, Rw, Ltf, Rtf, Ltm, Rtm, Ltr, Rtr |
+| 7.1.2 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltm, Rtm |
+| 7.1.4 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltf, Rtf, Ltr, Rtr |
+| 9.1.4 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltf, Rtf, Ltr, Rtr, Lw, Rw |
+| 9.1.6 | L, R, C, LFE, Lrs, Rrs, Ls, Rs, Ltf, Rtf, Ltr, Rtr, Ltm, Rtm, Lw, Rw |
 
 `4.0` is the quad layout this project adds (the traditional `FL FR BL BR`, here `L R Lrs Rrs`): a
 front and a back pair with neither a centre nor an LFE — an object straight ahead is a phantom image
 of the front pair, and the LFE in the input has no output channel in this layout, so by the core's
-rule it is not mixed into the others. Every other layout and channel order follows the Dolby
-specifications.
+rule it is not mixed into the others.
 
-**Channel order and the foobar2000 limitation.** The component hands the renderer's PCM over
-unchanged, in the order of the table above; when that stream is written to WAV (the playback chunk or
-a Converter output), the order of the 1–16 channels follows the Dolby documentation exactly. The
-channel *definitions*, however, are not guaranteed to correspond fully: foobar2000's WAVE writer can
-only declare a Windows speaker mask, which has no slot for top-middle (`Ts`) or wide (`Ww`) and cannot
-express an order such as 7.1's `Ls Rs Lrs Rrs`. This is a foobar2000 limitation, not a problem with
-the rendered order. Properties declares the channel count and no speaker positions; the chunk used
-while playing carries foobar2000's default map for that channel count (an unspecified map is rejected
-as an invalid audio stream specification and playback fails).
-
-For a multichannel WAV with `dwChannelMask = 0`, download the CLI from
-[github.com/TheM14/JustOneCacophony](https://github.com/TheM14/JustOneCacophony) and export with it: it
-writes `WAVE_FORMAT_EXTENSIBLE` with `dwChannelMask = 0` and the order above.
-
-Mapping the channels to a player, ASIO, a DAW or a device is up to the user; the component guarantees
-the content and numbering of each PCM channel as listed above.
+Properties reports the channel count. During playback foobar2000 uses its default mask for that
+count, which can misrepresent some physical speaker positions. Check the channel numbers against
+your player, ASIO or device routing. When swapping is enabled, exchange `Ls` with `Lrs` and `Rs`
+with `Rrs` in the table above.
 
 Layout names in the configuration follow the table above; a name that cannot be resolved is logged
 and falls back to `7.1`.
@@ -148,22 +136,19 @@ and falls back to `7.1`.
 ## Building
 
 ```powershell
+git submodule update --init -- third_party/dekophony
 pwsh -File tools/setup_sdk.ps1          # official SDK into SDK/, pinned to target 1.5/1.6
 pwsh -File tools/build.ps1              # Win32 -> build\Win32\foo_input_joc.dll
 pwsh -File tools/build.ps1 -Platform x64
+pwsh -File tools/build_tests.ps1 -Platform x64 -Test
 pwsh -File tools/package.ps1            # both, packaged into dist\*.fb2k-component
 ```
 
-The configuration is fixed at `Release-Static` (static CRT, `/MT`), and `/fp:precise` is what the
-byte-for-byte acceptance rests on, so it must not be changed. `foo_input_joc.vcxproj` builds
-`kernel\joc_kernel.vcxproj` first through a project reference; the rendering core sources in
-`kernel/` are compiled with `JOC_STATIC` / `EJOC_STATIC`, so their entry points are neither
-imported nor exported. `tests\` holds the offline tools (bitstream self-test and cross-check,
-render comparison, speaker-layout table and channel-order check, preferences-page layout check,
-Chinese and English text-width check, container-probe check) and `tools\` the build and test-bed
-scripts. Settings also read `JOC_*`
-environment overrides for one run (development only); the list and what each one does is in
-`src\settings.cpp`.
+Install Git, Visual Studio 2022 with Desktop development for C++, and CMake 3.21 or later.
+`tools/build.ps1` builds the pinned Dekophony libraries with CMake and the `Release-Static`
+component with MSBuild, using `/MT` and `/fp:precise`. For local development, pass
+`-DekophonySource <source directory>` to the build and test scripts. Packaging always uses the
+pinned submodule. See `src/settings.cpp` for the `JOC_*` development overrides.
 
 To diagnose a problem, read `joc_decoder.log` beside the DLL: the component writes its own
 version, the core version and the log path there at start-up. The log is capped by **bytes**: a
@@ -197,16 +182,13 @@ every container in the library, which is where the volume comes from.
   at is still decided in Preferences → Output, not by this component. Samples outside ±1 follow the
   core's `continue` clip policy (binaural rendering can exceed full scale, so use **Gain** when
   attenuation is wanted).
-* Playback length is exactly the file's duration. The binaural renderer still computes its room
-  tail, but it is not delivered as playback time the file does not have.
-* A seek re-enters the bitstream at the frame holding the target instead of decoding everything
-  in front of it — which is why the cost of a seek does not depend on where it lands. The
-  position is exact and does not drift; the samples are the same waveform handed to a decoder
-  that started there, so they differ from a straight play-through by a low-level noise floor of
-  −59 dBFS or quieter.
+* The component limits the binaural tail when the duration is known. If it is unknown,
+  you may hear additional room response at the end.
+* JOC seeks use up to 64 frames of pre-roll. Container metadata is read from the start,
+  so seeking near the end can take longer. Ordinary PCM restarts rendering at the target.
+  Both modes can sound different immediately after a seek compared with continuous playback.
 
 ## Licence
 
-`LICENSE` is the upstream MIT licence, copied unchanged; `kernel/` is a copy of the upstream
-rendering core sources, synced to JustOneCacophonyCXX 1.3.4, and keeps their notices. See
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The component and the statically linked Dekophony libraries use the [MIT license](LICENSE).
+See [third-party notices](THIRD_PARTY_NOTICES.md).
