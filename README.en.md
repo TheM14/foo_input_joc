@@ -10,14 +10,15 @@
 | JOC on speakers | Speaker layout | 2.0 to 9.1.6 | No |
 | Stereo or surround music on headphones | [Take over PCM sources](#pcm-takeover) | Binaural stereo | Yes |
 
-The component identifies files, selects a track, controls playback and delivers audio to foobar2000. FFmpeg decodes the underlying audio. [Dekophony](https://github.com/TheM14/Dekophony) reconstructs the audio objects from the JOC data and object metadata, then renders them with Rosella or the Dolby Equal-Power speaker renderer. Dekophony is statically linked into `foo_input_joc.dll` and needs no separate installation.
+**Supported E-AC-3 JOC tracks play without FFmpeg.** The component includes [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0), which reads the selected track, decodes the underlying audio and reconstructs the audio objects. Rosella or the Dolby Equal-Power speaker renderer produces the output. Only [PCM takeover](#pcm-takeover) requires a separate FFmpeg installation.
+
+This applies to builds from the current source. The `foo_input_joc v1.0.0` release still requires FFmpeg for JOC playback.
 
 ## Installation and first playback
 
 1. **Match the package to foobar2000.** Use `-x86.fb2k-component` for foobar2000 1.6 or 32-bit 2.x, and `-x64.fb2k-component` for 64-bit 2.x. Select the [package](https://github.com/TheM14/foo_input_joc/releases) in **Preferences → Components → Install**. Apply the changes and restart. Look for **JOC Decoder (powered by Dekophony)** in the component list.
-2. **Set up FFmpeg.** Install a Windows build of [FFmpeg](https://ffmpeg.org/download.html). Open **Preferences → Tools → JOC decoder**. If `ffmpeg` is on your `PATH`, keep the default. Otherwise enter the full path in **ffmpeg.exe**, for example `C:\Tools\ffmpeg\bin\ffmpeg.exe`.
-3. **Choose an output.** The default is binaural. Under **HRTF file**, select your own Rosella `.personalized_headphone` model. It includes the room response. If you leave the path blank, the component looks for `HRTF\binaural.personalized_headphone` relative to the DLL. **To play JOC without a model, select the 2.0 speaker layout** and leave PCM takeover off.
-4. **Set decoder priority.** In **Preferences → Decoding**, move **JOC decoder (E-AC-3 JOC / Dolby Atmos)** above **foobar2000 MP4 Demuxer** and **foobar2000 Matroska/WebM Reader**. This gives the component a chance to check the audio track first. Apply the changes and reopen the file.
+2. **Choose an output.** Open **Preferences → Tools → JOC decoder**. The default is binaural. Under **HRTF file**, select your own Rosella `.personalized_headphone` model. It includes the room response. If you leave the path blank, the component looks for `HRTF\binaural.personalized_headphone` relative to the DLL. **To play JOC without a model, select the 2.0 speaker layout** and leave PCM takeover off.
+3. **Set decoder priority.** In **Preferences → Decoding**, move **JOC decoder (E-AC-3 JOC / Dolby Atmos)** above **foobar2000 MP4 Demuxer** and **foobar2000 Matroska/WebM Reader**. This gives the component a chance to check the audio track first. Apply the changes and reopen the file.
 
 **Check playback** by opening the track's **Properties**. The codec should read `E-AC-3 JOC`. The `joc_render` field shows the binaural mode or speaker layout. Two output channels are expected in binaural mode. For files already in the library, use **Reload info** to refresh cached properties.
 
@@ -29,13 +30,17 @@ The component identifies files, selects a track, controls playback and delivers 
 | MP4 / MOV | `.mp4` `.m4a` `.m4b` `.m4p` `.m4r` `.mov` |
 | Matroska / WebM | `.mkv` `.mka` `.webm` |
 
-The component checks the audio track for JOC data and supports six- and eight-channel base audio. In a container with multiple tracks, it checks the first E-AC-3 track it finds. There is no manual track selector. Audio track numbers in `joc_container` and the log start at 0. If another E-AC-3 track carries JOC, you can remux that track into a separate supported container.
+The component supports 48 kHz JOC tracks with 1,536 samples per audio frame and 5.1, 7.1 or 5.1.2 base audio. In a container with multiple tracks, it checks the first E-AC-3 track it finds. There is no manual track selector. Audio track numbers in `joc_container` and the log start at 0. If another E-AC-3 track carries JOC, you can remux that track into a separate supported container.
+
+The track must be unencrypted and self-contained. Complex MP4 edit lists and fragments that require an external initialization segment may prevent playback. See [Dekophony's native input limitations](https://github.com/TheM14/Dekophony/blob/v2.1.0/module/eac3_decoder/README.en.md).
 
 By default, foobar2000's other decoders handle non-JOC files. The component skips transport streams (`.ts`, `.m2ts`) and DSD files (`.dsf`, `.dff`). It does not export ADM BWF.
 
 ## PCM takeover
 
-Enable **Take over PCM sources (FFmpeg)** to listen to ordinary stereo, 5.1 or 7.1 audio on headphones. In **Preferences → Decoding**, move the JOC decoder above the decoders for those formats. Leave this option off if you only want JOC playback.
+Leave this option off if you only want JOC playback. To listen to ordinary stereo, 5.1 or 7.1 audio on headphones, you need a Windows build of [FFmpeg](https://ffmpeg.org/download.html) with `libsoxr` support and a Rosella model.
+
+Enable **Take over PCM sources (FFmpeg)** in **Preferences → Tools → JOC decoder**. If `ffmpeg` is on your `PATH`, keep the default. Otherwise enter the full path to `ffmpeg.exe` in **FFmpeg (PCM)**, for example `C:\Tools\ffmpeg\bin\ffmpeg.exe`. In **Preferences → Decoding**, move the JOC decoder above the decoders for those formats.
 
 With takeover enabled, the component also tries non-JOC tracks in the formats listed above and files with the extensions below. Playback depends on the codecs in your FFmpeg build and the decoded channel count.
 
@@ -48,7 +53,7 @@ With takeover enabled, the component also tries non-JOC tracks in the formats li
 
 - **Rendering.** The component maps 2, 6 or 8 decoded channels to fixed sources in a 2.0, 5.1 or 7.1 layout, respectively. TrueHD and MLP follow the same channel-based path. TrueHD Atmos object metadata is lost during decoding.
 - **Output.** This path always requires a Rosella model and delivers 48 kHz stereo float32. Speaker layout, forced int24, side/rear swapping and Dialnorm have no effect here.
-- **Startup and disk space.** FFmpeg needs SoX Resampler (`libsoxr`) support. The entire track is decoded to a temporary WAV before playback starts. Ten minutes of eight-channel audio takes about 879 MiB. Seeking and replay reuse the WAV, which is deleted when the source closes. A library scan can also trigger full-track decoding.
+- **Startup and disk space.** PCM takeover decodes the entire track to a temporary WAV before playback starts. Ten minutes of eight-channel audio takes about 879 MiB. Seeking and replay reuse the WAV, which is deleted when the source closes. A library scan can also trigger full-track decoding. JOC playback decodes one frame at a time without a temporary WAV.
 
 ## Settings
 
@@ -65,7 +70,7 @@ Open **Preferences → Tools → JOC decoder**. Apply changes and reopen the tra
 | Force 24-bit output (int24) | Off | JOC normally delivers float32. Enabling this delivers fixed-point int24 and logs the number of samples clipped at full scale. |
 | Swap side and rear channels | Off | Exchange the two surround pairs on speaker layouts that have both. |
 | Take over PCM sources | Off | Send supported non-JOC audio through [binaural rendering](#pcm-takeover). |
-| ffmpeg.exe | `ffmpeg` | Specify the executable or use the FFmpeg installation on `PATH`. |
+| FFmpeg (PCM) | `ffmpeg` | Only used for PCM takeover. Enter the full path to `ffmpeg.exe` or use the installation on `PATH`. |
 | Language | Follow system | Choose 简体中文 or English. The system option uses Simplified Chinese for Chinese Windows display languages and English otherwise. |
 
 ## Speaker layouts and channel order
@@ -97,10 +102,11 @@ Enabling the swap exchanges `Ls` with `Lrs` and `Rs` with `Rrs`. In 7.1, channel
 |---|---|
 | The component is missing from the list | Match the package to your foobar2000 architecture. For manual installation, put `foo_input_joc.dll` in `user-components\foo_input_joc\` under the profile directory for most 1.6 installations or the application directory for 2.x. |
 | A container shows plain E-AC-3 or PCM | Check [decoder priority](#installation-and-first-playback) and the selected track in `joc_container` or the log. The value `binaural (PCM takeover)` indicates ordinary PCM rendering. |
-| The model is missing or playback fails to start | Verify that the FFmpeg path points to `ffmpeg.exe`. Check the model path and read permissions. Try the same JOC track with the 2.0 speaker layout to test playback without a model. |
+| Binaural JOC playback fails | Check the model path and read permissions. Try the same JOC track with the 2.0 speaker layout to test playback without a model. |
+| PCM takeover does not work | Check decoder priority, the Rosella model, the `ffmpeg.exe` path and `libsoxr` support. A failure to launch FFmpeg triggers one console message per session. If takeover fails, the component logs the reason and lets other decoders try the file. |
 | The Converter still reports floating-point input after enabling int24 | Use **Properties → Reload info** on the JOC file. Device bit depth is set separately in **Preferences → Output**. PCM takeover always delivers float32. |
 | The displayed duration differs from the audio track length | The component uses the overall container duration when available. The video and selected audio track may end at different times. With an unknown duration, binaural playback may include extra room decay. |
-| Seeking takes time or sounds different immediately afterward | JOC seeks use up to 64 syncframes of pre-roll. For containers, metadata is also read from the beginning. PCM takeover restarts rendering at the target position. |
+| Seeking takes time or sounds different immediately afterward | JOC seeks use up to 64 audio frames of pre-roll. For containers, the component scans the track from the beginning to the pre-roll point. PCM takeover restarts rendering at the target position. |
 | Tags can be read but cannot be saved | Other components handle tag reading and writing for their formats. This component can read ID3v2, APEv2 and ID3v1 tags on raw streams and does not write tags to them. |
 
 After reproducing the problem, copy `joc_decoder.log` from the DLL directory **before restarting foobar2000**. Each launch starts a new log. At 16 MiB the previous log is retained as `joc_decoder.log.1`. When reporting a problem, include the player and component versions, output settings and relevant log lines. Redact private paths before sharing.

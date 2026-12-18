@@ -48,6 +48,13 @@ $$
 A/52 `acmod` 通道序来自 **ATSC A/52 Annex E**（等同 ETSI TS 102 366 Annex E）的
 Table E2.5 / `chanmap` 定义。这些表是按公开标准写的数值，不含任何第三方实现代码。
 
+### 原生 E-AC-3 解码表
+
+`module/eac3_decoder/src/eac3_tables.h` 中的听阈和六维向量码本来自
+[ETSI TS 102 366 V1.4.1](https://www.etsi.org/deliver/etsi_ts/102300_102399/102366/01.04.01_60/ts_102366v010401p.pdf)
+表 6.15 和 E.3.1 至 E.3.7。对应的 ATSC A/52 表格、系数来源与校验方法见
+[Dekophony 的第三方声明](https://github.com/TheM14/Dekophony/blob/v2.1.0/THIRD_PARTY_NOTICES.md)。
+
 ## Rosella 个性化模型
 
 用户自行提供 `.personalized_headphone` 文件。该模型包含听者的 HRTF 与房间响应，组件安装包不分发这些数据。
