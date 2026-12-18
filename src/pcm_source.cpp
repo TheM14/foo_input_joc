@@ -128,7 +128,9 @@ bool Source::decode_temp(const std::string& input_path, const std::string& ffmpe
     CloseHandle(null_input);
     CloseHandle(log);
     if (created == FALSE) {
-        if (error != nullptr) *error = "cannot start ffmpeg";
+        launch_failed_ = true;
+        if (error != nullptr)
+            *error = "PCM takeover requires FFmpeg. Check ffmpeg.exe in Preferences > Tools > JOC decoder";
         return false;
     }
     WaitForSingleObject(process.hProcess, INFINITE);
@@ -224,6 +226,7 @@ bool Source::parse_wav(std::FILE* file, Header* header, std::string* error) {
 bool Source::open(const std::string& input_path, const joc_decode::Settings& settings,
                   std::string* error) {
     close();
+    launch_failed_ = false;
     if (!decode_temp(input_path, settings.ffmpeg_path, settings.audio_index, error)) return false;
     Header header{};
     if (!parse_wav(file_, &header, error)) {

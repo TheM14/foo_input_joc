@@ -55,11 +55,16 @@ constexpr Entry kTexts[] = {
      "Swap side and rear channels"},
     {Text::kGroupOther, "其它", "Other"},
     {Text::kLabelLanguage, "界面语言", "Language"},
-    {Text::kLabelFfmpeg, "ffmpeg.exe", "ffmpeg.exe"},
+    {Text::kLabelFfmpeg, "FFmpeg (PCM)", "FFmpeg (PCM)"},
     {Text::kLanguageSystem, "跟随系统", "Follow system"},
     {Text::kLanguageChinese, "简体中文", "简体中文"},
     {Text::kLanguageEnglish, "English", "English"},
     {Text::kSeparator, "：", ": "},
+    {Text::kErrorFfmpeg,
+     "JOC：普通 PCM 接管无法启动 FFmpeg，请检查 Preferences → Tools → JOC 解码器中的 "
+     "FFmpeg (PCM) 路径。JOC 播放无需 FFmpeg。",
+     "JOC: PCM takeover could not start FFmpeg. Check the FFmpeg (PCM) path in "
+     "Preferences → Tools → JOC decoder. JOC playback does not require FFmpeg."},
     {Text::kErrorHrtfNeeded,
      "JOC：双耳渲染需要 HRTF 数据文件，请在 Preferences → Tools → JOC 解码器 里指定，"
      "或把输出改为扬声器布局。",

@@ -33,9 +33,9 @@ struct Values {
     // Swap Ls with Lrs and Rs with Rrs in the delivered speaker PCM; a layout
     // without both pairs is delivered unchanged.
     bool swap_side_rear = false;
-    // Take over ordinary PCM files and render them binaurally through ffmpeg.
+    // FFmpeg decodes ordinary inputs for Dekophony's binaural renderer.
     bool take_over_pcm = false;
-    // Apply Dolby Dialnorm to the ffmpeg E-AC-3 5.1 core decode (-target_level -31).
+    // Apply Dolby Dialnorm to six-channel JOC carriers at -31 dBFS.
     bool dialnorm = false;
     unsigned object_delay_samples = 1473;
     unsigned native_threads = 0;

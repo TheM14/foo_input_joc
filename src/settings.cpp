@@ -217,19 +217,17 @@ std::string describe(const joc_decode::Settings& settings) {
     if (settings.output == joc_decode::Output::kBinaural) {
         std::snprintf(text, sizeof(text),
                       "binaural, hrtf=%s, mode=%u, gain=%.2f dB, tail=%.2f s, delay=%u, "
-                      "threads=%u, ffmpeg=%s",
+                      "threads=%u",
                       settings.hrtf_file.empty() ? "(默认位置)" : settings.hrtf_file.c_str(),
                       settings.binaural_mode, settings.gain_db, settings.tail_seconds,
-                      settings.object_delay_samples, settings.native_threads,
-                      settings.ffmpeg_path.c_str());
+                      settings.object_delay_samples, settings.native_threads);
     } else {
         // The HRTF fields mean nothing here, and printing them only invites the
         // reader to wonder why one is missing.
         std::snprintf(text, sizeof(text),
-                      "speaker %s, gain=%.2f dB, delay=%u, threads=%u, ffmpeg=%s",
+                      "speaker %s, gain=%.2f dB, delay=%u, threads=%u",
                       settings.speaker_layout.c_str(), settings.gain_db,
-                      settings.object_delay_samples, settings.native_threads,
-                      settings.ffmpeg_path.c_str());
+                      settings.object_delay_samples, settings.native_threads);
     }
     // Stated only when it is not the default, so a default log line reads as it
     // always did.
@@ -242,11 +240,11 @@ std::string describe(const Values& values) {
     char text[640] = {};
     std::snprintf(text, sizeof(text),
                   "output=%d layout=%s hrtf=%s mode=%u gain=%s%.2f dB tail=%.2f s delay=%u "
-                  "threads=%u ffmpeg=\"%s\"",
+                  "threads=%u pcm_takeover=%s pcm_ffmpeg=\"%s\"",
                   values.output, values.speaker_layout.c_str(), values.hrtf_file.c_str(),
                   values.binaural_mode, values.gain_enabled ? "" : "(off) ", values.gain_db,
                   values.tail_seconds, values.object_delay_samples, values.native_threads,
-                  values.ffmpeg_path.c_str());
+                  values.take_over_pcm ? "on" : "off", values.ffmpeg_path.c_str());
     append_to(text, values.force_int24 ? " int24=forced" : "");
     append_to(text, values.swap_side_rear ? " swap=side/rear" : "");
     append_to(text, values.language == joc_lang::Language::kSystem

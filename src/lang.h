@@ -57,6 +57,7 @@ enum class Text {
     kSeparator,
     // messages shown when decoding fails
     kErrorHrtfNeeded,
+    kErrorFfmpeg,
     kErrorRenderStream,
     kErrorSeek,
 };

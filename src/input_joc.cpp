@@ -9,6 +9,7 @@
 #include <SDK/foobar2000-lite.h>
 
 #include <SDK/audio_chunk.h>
+#include <SDK/console.h>
 #include <SDK/exception_io.h>
 #include <SDK/file_info.h>
 #include <SDK/file_info_impl.h>
@@ -239,9 +240,7 @@ public:
         m_path = (path != nullptr) ? path : "";
 
         if (reason == input_open_info_write) {
-            // Writing tags belongs to whoever owns the file's format, and that is
-            // not this component: its inputs are two ffmpeg children and the JOC
-            // renderer, none of which writes anything.  The file is deliberately
+            // Forward tag writes to the component that owns the format. The file is
             // left unopened here, because a write-mode handle of ours would make
             // the writer that replaces it fail on a sharing violation.
             m_write_only = true;
@@ -258,7 +257,7 @@ public:
         input_open_file_helper(source, path, reason, abort);
         m_file = source;
 
-        // The core passes URLs ("file://C:\...").  ffmpeg and the file APIs need a
+        // The core passes URLs ("file://C:\..."). The file APIs need a
         // native path, and a URL we cannot map to one is a file we cannot decode.
         try {
             m_native_path = filesystem::g_get_native_path(m_path.c_str());
@@ -315,16 +314,19 @@ public:
         open_pcm(settings, abort);
     }
 
-    // A bare stream is either read from the file or handed back.  One thing has to
-    // happen first: a tag area in front of the syncframes is not part of the
-    // stream, and treating it as one would hand the file to the built-in decoder,
-    // which plays it without the Atmos objects.
     // Ordinary PCM: ffmpeg is the only decoder.  Dekophony's PCM_LAYOUT stream
     // maps 2.0/5.1/7.1 to fixed objects and renders binaural; this component does
     // not hand the file to any other decoder.
     void open_pcm(const joc_decode::Settings& settings, abort_callback& abort) {
         std::string error;
         if (!m_pcm.open(m_native_path.get_ptr(), settings, &error)) {
+            // A library scan can encounter thousands of files. Explain the
+            // missing dependency once, then keep yielding to other decoders.
+            static std::atomic_flag warned{};
+            if (m_pcm.ffmpeg_launch_failed() && !warned.test_and_set()) {
+                const auto language = joc_lang::resolve(joc_settings::read().language);
+                console::print(joc_lang::get(language, joc_lang::Text::kErrorFfmpeg));
+            }
             decline("decoder: PCM takeover could not decode the file (%s)", error.c_str());
             throw exception_io_unsupported_format();
         }
@@ -362,6 +364,16 @@ public:
             open_pcm_fallback(abort, 0, scan.detail);
             return;
         }
+        // The native reader validates the final syncframe. Exclude APEv2 and
+        // ID3v1 using the same SDK tag reader that supplies file properties.
+        try {
+            file_info_impl tags;
+            const auto end = tag_processor::read_trailing_nothrow(m_file, tags, abort);
+            if (end != filesize_invalid && end > m_stream_start) m_stream_end = end;
+        } catch (const pfc::exception& error) {
+            abort.check();
+            joc_log::line("decoder: cannot inspect trailing tags: %s", error.what());
+        }
         joc_log::line("decoder: claiming this file as E-AC-3 JOC (bare stream)");
         g_claimed.fetch_add(1, std::memory_order_relaxed);
         m_input_kind = joc_decode::InputKind::kBare;
@@ -385,15 +397,13 @@ public:
             throw exception_io_unsupported_format();
         }
 
-        const joc_decode::Settings settings = joc_settings::current();
         bool joc = false;
         std::string detail;
-        if (!joc_decode::probe_container_joc(settings.ffmpeg_path, m_native_path.get_ptr(),
-                                            m_container.audio_index, &joc, &detail)) {
-            if (settings.take_over_pcm) {
-                open_pcm_fallback(abort, m_container.audio_index, detail.c_str());
-                return;
-            }
+        if (!joc_decode::probe_container_joc(m_native_path.get_ptr(), m_container.track_id,
+                                            &joc, &detail, [&abort] { return !abort.is_aborting(); })) {
+            abort.check();
+            // An unreadable track may still contain JOC. Don't discard its
+            // objects by silently treating a demux error as ordinary PCM.
             decline("decoder: cannot examine the E-AC-3 track (%s); yielding", detail.c_str());
             throw exception_io_unsupported_format();
         }
@@ -407,7 +417,6 @@ public:
                       extension);
         g_claimed.fetch_add(1, std::memory_order_relaxed);
         m_input_kind = joc_decode::InputKind::kContainer;
-        m_audio_index = m_container.audio_index;
     }
 
     void get_info(file_info& info, abort_callback& abort) {
@@ -447,13 +456,14 @@ public:
             return;
         }
 
-        const joc_decode::FileProbe probe =
-            joc_decode::probe_file(m_native_path.get_ptr(), 0, m_stream_start);
+        const bool container = (m_input_kind == joc_decode::InputKind::kContainer);
+        const auto probe = container ? joc_decode::FileProbe{}
+                                     : joc_decode::probe_file(m_native_path.get_ptr(), 0,
+                                                              m_stream_start, m_stream_end);
         const joc_decode::Settings settings = joc_settings::current();
 
         // A container knows its own duration even though the E-AC-3 syncframes are
         // not directly addressable in the file.
-        const bool container = (m_input_kind == joc_decode::InputKind::kContainer);
         const double duration = (container && m_container.duration_seconds > 0.0)
                                     ? m_container.duration_seconds
                                     : probe.duration_seconds;
@@ -576,24 +586,27 @@ public:
         }
         m_settings = joc_settings::current();
         m_settings.input_kind = m_input_kind;
-        m_settings.audio_index = m_audio_index;
+        m_settings.track_id = m_container.track_id;
         m_settings.stream_start_bytes = m_stream_start;
+        m_settings.stream_end_bytes = m_stream_end;
         m_settings.length_seconds = m_length;
         joc_log::line("decoder: initialize flags=0x%X settings: %s", flags,
                         joc_settings::describe(m_settings).c_str());
 
         std::string error;
-        if (!m_engine.start(m_native_path.get_ptr(), m_settings, &error)) {
+        if (!m_engine.start(m_native_path.get_ptr(), m_settings, &error,
+                            [&abort] { return !abort.is_aborting(); })) {
+            abort.check();
             joc_log::line("decoder: engine start failed: %s", error.c_str());
             // The message the user sees is in the page's language; the engine's own
             // line stays English and follows it, because it names the file or the
             // stream the failure came from.
             const joc_lang::Language language =
                 joc_lang::resolve(joc_settings::read().language);
-            std::string message = joc_lang::get(
-                language, m_settings.output == joc_decode::Output::kBinaural
-                              ? joc_lang::Text::kErrorHrtfNeeded
-                              : joc_lang::Text::kErrorRenderStream);
+            const bool missing_model = error.starts_with("HRTF file not found") ||
+                                       error.starts_with("choose a Rosella headphone model");
+            std::string message = joc_lang::get(language, missing_model
+                ? joc_lang::Text::kErrorHrtfNeeded : joc_lang::Text::kErrorRenderStream);
             message += "\n";
             message += error;
             // Logged as well: the dialog the host shows is not part of a support log,
@@ -631,7 +644,7 @@ public:
     }
 
     bool decode_run(audio_chunk& chunk, abort_callback& abort) {
-        (void)abort;
+        abort.check();
         std::string error;
         if (m_pcm.is_open()) {
             const std::size_t pcm_frames = m_pcm.read(m_buffer.data(), kRunFrames, &error);
@@ -653,8 +666,10 @@ public:
             }
             return true;
         }
-        const std::size_t frames = m_engine.read(m_buffer.data(), kRunFrames, &error);
+        const std::size_t frames = m_engine.read(m_buffer.data(), kRunFrames, &error,
+                                                 [&abort] { return !abort.is_aborting(); });
         if (frames == 0) {
+            abort.check();
             if (!error.empty()) {
                 joc_log::line("decoder: read failed: %s", error.c_str());
                 throw exception_io_data(error.c_str());
@@ -741,12 +756,9 @@ public:
             joc_log::line("decoder: PCM seek to %.6f s", seconds);
             return;
         }
-        // Walking the syncframe index of a long file is the only part of a seek
-        // that can take a while, and it polls this.
-        m_engine.set_abort_check([&abort] { return !abort.is_aborting(); });
         std::string error;
-        const bool ok = m_engine.seek(seconds, m_length, &error);
-        m_engine.set_abort_check(nullptr);
+        const bool ok = m_engine.seek(seconds, m_length, &error,
+                                      [&abort] { return !abort.is_aborting(); });
         if (!ok) {
             // An aborted seek reports itself as an abort, not as a decode failure.
             abort.check();
@@ -772,7 +784,7 @@ public:
         (void)arg1;
         (void)arg2;
         (void)arg2size;
-        // A seek restarts both ffmpeg children and replays the renderer's warm-up,
+        // A seek restarts the native decoder and replays the renderer's warm-up,
         // so it is worth avoiding the ones the core would only make speculatively.
         if (type == input_params::seeking_expensive) return 1;
         return 0;
@@ -854,10 +866,8 @@ private:
     joc_decode::Engine m_engine;
     joc_pcm::Source m_pcm;
     bool m_pcm_initialized = false;
-    // Set by open(): a bare stream is read directly, an E-AC-3 track inside a
-    // container is extracted by ffmpeg before it reaches the renderer.
+    // The probe and playback use the same native track ID.
     joc_decode::InputKind m_input_kind = joc_decode::InputKind::kBare;
-    unsigned m_audio_index = 0;
     joc_container::Result m_container;
     std::vector<float> m_buffer;
     // What the host is told about the stream's channel map; see channel_map_for().
@@ -877,8 +887,9 @@ private:
     // Duration get_info() last reported; a seek needs it to tell "past the end"
     // from "inside the file" without decoding anything.
     double m_length = 0.0;
-    // Bytes in front of a bare stream, which is where an ID3v2 tag sits.
+    // The bare audio range excludes both leading and trailing tags.
     std::uint64_t m_stream_start = 0;
+    std::uint64_t m_stream_end = 0;
     // The other component that answers for this file's tags, and the one that
     // writes them.  Only the writer exists on an instance opened to retag.
     service_ptr_t<input_info_reader> m_forward_reader;

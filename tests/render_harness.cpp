@@ -12,7 +12,10 @@
 //                                 Speaker layouts need no HRTF.
 //     --gain-db X                 default 0
 //     --tail S                    binaural tail seconds (default 5)
-//     --ffmpeg PATH               default ffmpeg
+//     --container                 select the first E-AC-3 track in an MP4 or Matroska file
+//     --audio-index N             select a specific audio ordinal instead
+//     --dialnorm                  apply -31 dBFS dialogue normalization to 5.1 carriers
+//     --ffmpeg PATH               retained for old test plans, unused by JOC
 //     --max-frames N              stop after N output frames (0 = all)
 //     --max-input-frames N        stop feeding the renderer after N syncframes
 //     --seek-to S                 seek to S seconds before reading (repeatable;
@@ -49,10 +52,12 @@
 #include <thread>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "../src/joc_decode.h"
+#include "../src/container_scan.h"
 
 namespace {
 
@@ -64,6 +69,7 @@ struct Options {
     std::string layout = "7.1";
     std::string hrtf;                  // Rosella model file
     bool swap_side_rear = false;       // --swap-side-rear
+    bool dialnorm = false;
     std::string ffmpeg = "ffmpeg";
     double gain_db = 0.0;
     double tail_seconds = 5.0;
@@ -76,7 +82,7 @@ struct Options {
     std::uint32_t pipeline_delay = joc_decode::kJocSeekPipelineDelaySamples;
     std::uint32_t preroll_frames = joc_decode::kJocSeekPrerollFrames;
     bool container = false;
-    unsigned audio_index = 0;
+    std::optional<unsigned> audio_index;
     unsigned cycles = 0;      // --cycles N: N renders in one process, in sequence
     unsigned parallel = 0;    // --parallel N: N renders at once, in one process
 };
@@ -146,6 +152,7 @@ bool parse(int argc, char** argv, Options* options) {
         else if (arg == "--layout") options->layout = next();
         else if (arg == "--hrtf") options->hrtf = next();
         else if (arg == "--swap-side-rear") options->swap_side_rear = true;
+        else if (arg == "--dialnorm") options->dialnorm = true;
         else if (arg == "--ffmpeg") options->ffmpeg = next();
         else if (arg == "--gain-db") options->gain_db = std::atof(next().c_str());
         else if (arg == "--tail") options->tail_seconds = std::atof(next().c_str());
@@ -303,7 +310,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
                      "usage: render_harness --input <eac3> --output <wav> [--mode binaural|speaker]\n"
                      "       [--format float32|int24] [--layout NAME]\n"
-                     "       [--gain-db X] [--tail S] [--ffmpeg path] [--max-frames N]\n"
+                     "       [--gain-db X] [--tail S] [--dialnorm] [--max-frames N]\n"
                      "       [--max-input-frames N] [--seek-to S] [--seek-at N:S]\n"
                      "       [--total-seconds S] [--pipeline-delay N] [--preroll-frames N]\n"
                      "       [--container] [--audio-index N] [--length S]\n"
@@ -318,6 +325,7 @@ int main(int argc, char** argv) {
     settings.hrtf_file = options.hrtf;
     settings.gain_db = options.gain_db;
     settings.tail_seconds = options.tail_seconds;
+    settings.dialnorm = options.dialnorm;
     settings.ffmpeg_path = options.ffmpeg;
     settings.input_frame_limit = options.max_input_frames;
     settings.pipeline_delay_samples = options.pipeline_delay;
@@ -325,7 +333,14 @@ int main(int argc, char** argv) {
     settings.length_seconds = options.length_seconds;
     settings.input_kind = options.container ? joc_decode::InputKind::kContainer
                                            : joc_decode::InputKind::kBare;
-    settings.audio_index = options.audio_index;
+    if (options.container) {
+        const auto track = joc_container::scan(options.input, 4u * 1024u * 1024u, options.audio_index);
+        if (!track.eac3) {
+            std::fprintf(stderr, "render_harness: no matching E-AC-3 track\n");
+            return 1;
+        }
+        settings.track_id = track.track_id;
+    }
     // The engine always renders float32; the flag is what the writer above packs.
     settings.force_int24 = (options.format == "int24");
 

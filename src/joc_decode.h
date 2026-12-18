@@ -1,8 +1,7 @@
 // Decode engine: E-AC-3 JOC file -> rendered PCM, without any foobar2000 types.
 //
 // The same engine runs in the component and the headless test harness.
-// FFmpeg decodes the bed to six or eight channels. PlaybackStream feeds
-// that PCM and the original E-AC-3 syncframes to the static Dekophony API.
+// Native E-AC-3 decoding and JOC reconstruction share one compressed stream.
 #pragma once
 
 #include <cstddef>
@@ -35,8 +34,9 @@ enum class Output {
     kSpeaker = 1,   // N channels, named layout
 };
 
-// Where the E-AC-3 syncframes come from.  A bare stream is read straight from the
-// file; inside a container the track has to be extracted first (ffmpeg, stream copy).
+// Called synchronously on the host thread. False cancels the current operation.
+using AbortCheck = std::function<bool()>;
+
 enum class InputKind {
     kBare = 0,
     kContainer = 1,
@@ -45,8 +45,9 @@ enum class InputKind {
 struct Settings {
     Output output = Output::kBinaural;
     InputKind input_kind = InputKind::kBare;
-    // Which of the container's audio tracks holds the E-AC-3 stream, 0-based.
+    // PCM takeover uses the audio ordinal. Native demux uses the container ID.
     unsigned audio_index = 0;
+    std::uint64_t track_id = 0;
     std::string speaker_layout = "7.1";
     // Empty means the default file in the default folder, see resolve_hrtf_file().
     std::string hrtf_file;
@@ -64,12 +65,14 @@ struct Settings {
     // rejects a stream that does not begin on a syncword, so both the walk and the
     // feed start here.
     std::uint64_t stream_start_bytes = 0;
+    // Exclusive end before any trailing tags. Zero means physical EOF.
+    std::uint64_t stream_end_bytes = 0;
     // Samples of pipeline delay a seek compensates for, and syncframes it pre-rolls
     // before the target: the calibrated constants above, unless the comparison
     // harness overrides them to measure those constants.
     std::uint32_t pipeline_delay_samples = kJocSeekPipelineDelaySamples;
     std::uint32_t seek_preroll_frames = kJocSeekPrerollFrames;
-    // Stop feeding the renderer after this many input syncframes and flush, which
+    // Stop feeding the renderer after this many audio frames and flush, which
     // is what the reference CLI's --duration does.  Zero means "the whole file".
     // Only the comparison harness sets it; playback leaves it at zero.
     std::uint64_t input_frame_limit = 0;
@@ -82,9 +85,9 @@ struct Settings {
     // carry both the side and the rear pair are affected, so a 5.1.x layout whose
     // rear slots hold top channels is left alone.
     bool swap_side_rear = false;
-    // ffmpeg is the sole decoder for this input; Dekophony maps the channels.
+    // Only ordinary PCM takeover invokes FFmpeg.
     bool take_over_pcm = false;
-    // Apply Dolby Dialnorm to the ffmpeg E-AC-3 5.1 core decode.
+    // Apply Dolby Dialnorm to the 5.1 JOC carrier only.
     bool dialnorm = false;
 };
 
@@ -144,10 +147,10 @@ std::string resolve_hrtf_file(const Settings& settings);
 // Result of examining a file without rendering anything.
 struct FileProbe {
     bool readable = false;
-    bool joc = false;              // every examined syncframe carries JOC
+    bool joc = false;              // at least one examined syncframe carries JOC
     std::uint32_t sample_rate = 0;
-    std::uint32_t channels = 0;    // core 5.1 layout, i.e. 6 (including LFE)
-    std::uint64_t frames = 0;      // E-AC-3 syncframes in the file
+    std::uint32_t channels = 0;    // six or eight channels including LFE
+    std::uint64_t frames = 0;      // E-AC-3 audio frames in the file
     double duration_seconds = 0.0;
     std::string detail;
 };
@@ -156,15 +159,11 @@ struct FileProbe {
 // does pointer arithmetic over the stream, no decoding, no HRTF work.  The walk
 // starts at `start_offset`, which is where the stream begins behind a tag area.
 FileProbe probe_file(const std::string& path, std::size_t max_scan_bytes = 0,
-                     std::uint64_t start_offset = 0);
+                     std::uint64_t start_offset = 0, std::uint64_t end_offset = 0);
 
-// Decides whether the E-AC-3 track of a container file carries JOC, without
-// rendering anything: ffmpeg copies a short prefix of that track out (stream copy,
-// so the syncframes are the stored ones) and the same bitstream test is applied.
-// The verdict is cached per file, because the information and the decode pass would
-// otherwise each launch ffmpeg for it.
-bool probe_container_joc(const std::string& ffmpeg_path, const std::string& path,
-                         unsigned audio_index, bool* joc, std::string* detail);
+// Read a short prefix of the selected track without decoding or rendering.
+bool probe_container_joc(const std::string& path, std::uint64_t track_id, bool* joc,
+                         std::string* detail, const AbortCheck& check = {});
 
 // ---- forced int24 delivery ------------------------------------------------
 //
@@ -192,9 +191,11 @@ public:
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
-    bool start(const std::string& input_path, const Settings& settings, std::string* error);
+    bool start(const std::string& input_path, const Settings& settings, std::string* error,
+               const AbortCheck& check = {});
     // Interleaved float32; returns frames produced per channel, 0 means end of stream.
-    std::size_t read(float* destination, std::size_t frames, std::string* error);
+    std::size_t read(float* destination, std::size_t frames, std::string* error,
+                     const AbortCheck& check = {});
     unsigned channels() const;
     void stop();
 
@@ -207,11 +208,8 @@ public:
     // that sample and the output before it is dropped.  Seeking at or past
     // `total_seconds` (0 when the duration is unknown) succeeds and makes the next
     // read() return 0, as the decoder contract requires.  start() must have run.
-    bool seek(double seconds, double total_seconds, std::string* error);
-
-    // Polled while the syncframe index is being walked, so a long seek stays
-    // interruptible; returning false aborts the seek.
-    void set_abort_check(std::function<bool()> check);
+    bool seek(double seconds, double total_seconds, std::string* error,
+              const AbortCheck& check = {});
 
 private:
     struct Impl;

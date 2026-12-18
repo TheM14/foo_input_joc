@@ -97,6 +97,7 @@
 
   <ItemGroup>
     <ClCompile Include="src\container_scan.cpp" />
+    <ClCompile Include="src\eac3_input.cpp" />
     <ClCompile Include="src\eac3_scan.cpp" />
     <ClCompile Include="src\input_joc.cpp" />
     <ClCompile Include="src\joc_decode.cpp" />
@@ -111,6 +112,7 @@
 
   <ItemGroup>
     <ClInclude Include="src\container_scan.h" />
+    <ClInclude Include="src\eac3_input.h" />
     <ClInclude Include="src\eac3_scan.h" />
     <ClInclude Include="src\joc_decode.h" />
     <ClInclude Include="src\playback_stream.h" />

@@ -1,20 +1,20 @@
 // Cheap structural probe of container files, to answer one question: does this
 // file hold an E-AC-3 audio track, and if so which one?
 //
-// It exists so that a Media Library scan does not pay for an ffmpeg launch on
-// every MP4 in the collection.  The probe reads a bounded window of the file and
-// walks only the headers it needs:
+// The library scan can decline unrelated files without demuxing audio packets.
+// It walks only the headers it needs:
 //
 //   MP4 / MOV  top-level boxes -> moov -> trak -> hdlr(mdia) + stsd sample entry.
 //              moov may sit at the end (no faststart), so the tail is checked too.
 //   Matroska   EBML header -> Segment -> Tracks -> TrackEntry -> CodecID.
 //
-// The E-AC-3 bitstream itself is never demuxed here: ffmpeg extracts it when the
-// file is actually decoded, which keeps this file small and lets every container
-// ffmpeg understands work without a demuxer of our own.
+// The audio ordinal is used for display and ordinary PCM takeover. Dekophony
+// needs the native track ID to select the same track for both probe and decode.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace joc_container {
@@ -31,6 +31,7 @@ struct Result {
     Kind kind = Kind::kNone;
     bool eac3 = false;         // an E-AC-3 audio track is present
     unsigned audio_index = 0;  // which audio track it is, 0-based
+    std::uint64_t track_id = 0;  // MP4 track_ID or Matroska TrackNumber
     double duration_seconds = 0.0;  // from the container header, 0 when not stated
     std::string codec;         // codec identifier found, for the log
     std::string detail;
@@ -42,6 +43,9 @@ bool is_container_extension(const char* extension);
 // Reads at most max_bytes of header (plus the same amount at the end for MP4) and
 // reports what it found.  Missing files, empty files and unknown containers come
 // back as Kind::kNone with a detail string.
-Result scan(const std::string& path, std::size_t max_bytes = 4u * 1024u * 1024u);
+// The test harness may request a specific audio ordinal. Playback uses the
+// first E-AC-3 track, regardless of which track the muxer marked as default.
+Result scan(const std::string& path, std::size_t max_bytes = 4u * 1024u * 1024u,
+            std::optional<unsigned> audio_index = {});
 
 }  // namespace joc_container

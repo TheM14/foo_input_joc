@@ -34,6 +34,7 @@ public:
     unsigned channels() const { return 2; }
     unsigned sample_rate() const { return 48000; }
     bool is_open() const { return stream_.is_open(); }
+    bool ffmpeg_launch_failed() const { return launch_failed_; }
 
 private:
     struct Header {
@@ -60,6 +61,7 @@ private:
     double length_seconds_ = 0.0;
     bool eof_ = false;
     bool flushed_ = false;
+    bool launch_failed_ = false;
     int channels_ = 0;
 };
 

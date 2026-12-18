@@ -141,6 +141,7 @@ bool walk_boxes(const Window& file, std::uint64_t begin, std::uint64_t end,
 // One trak: is it an audio track, and which sample entry does it use?
 struct TrackInfo {
     bool audio = false;
+    std::uint32_t id = 0;
     std::string format;
 };
 
@@ -193,11 +194,21 @@ bool scan_mdia(const Window& file, std::uint64_t begin, std::uint64_t end, Track
 bool scan_trak(const Window& file, std::uint64_t begin, std::uint64_t end, TrackInfo* info) {
     return walk_boxes(file, begin, end, 0, [&](const std::string& type, std::uint64_t payload,
                                                 std::uint64_t box_end, std::size_t) {
-        if (type == "mdia") scan_mdia(file, payload, box_end, info);
+        if (type == "tkhd") {
+            std::uint8_t version = 0;
+            if (payload < box_end && file.read(payload, &version, 1) && version <= 1) {
+                const unsigned offset = version ? 20 : 12;
+                std::uint8_t id[4];
+                if (box_end - payload >= offset + sizeof(id) &&
+                    file.read(payload + offset, id, sizeof(id))) info->id = be32(id);
+            }
+        } else if (type == "mdia") {
+            scan_mdia(file, payload, box_end, info);
+        }
         return true;
     });
 }
-Result scan_mp4(const Window& file, std::size_t max_bytes) {
+Result scan_mp4(const Window& file, std::size_t max_bytes, std::optional<unsigned> wanted) {
     Result result;
     result.kind = Kind::kMp4;
 
@@ -220,10 +231,10 @@ Result scan_mp4(const Window& file, std::size_t max_bytes) {
     constexpr std::uint64_t kMaxMoovBytes = 64ull * 1024ull * 1024ull;
     bool oversized_moov = false;
 
-    unsigned audio_seen = 0;
     bool found_any_audio = false;
     std::string first_audio_format;
     for (const Range& range : ranges) {
+        unsigned audio_seen = 0;
         walk_boxes(file, range.begin, range.end, 0,
                    [&](const std::string& type, std::uint64_t payload, std::uint64_t box_end,
                        std::size_t) {
@@ -266,9 +277,11 @@ Result scan_mp4(const Window& file, std::size_t max_bytes) {
                                           found_any_audio = true;
                                           first_audio_format = info.format;
                                       }
-                                      if (is_audio_sample_entry(info.format)) {
+                                      if (is_audio_sample_entry(info.format) &&
+                                          (!wanted || audio_seen == *wanted)) {
                                           result.eac3 = true;
                                           result.audio_index = audio_seen;
+                                          result.track_id = info.id;
                                           result.codec = info.format;
                                       } else if (is_ac3_sample_entry(info.format)) {
                                           result.codec = info.format;
@@ -343,7 +356,7 @@ struct EbmlReader {
     }
 };
 
-Result scan_matroska(const Window& file, std::size_t max_bytes) {
+Result scan_matroska(const Window& file, std::size_t max_bytes, std::optional<unsigned> wanted) {
     Result result;
     result.kind = Kind::kMatroska;
 
@@ -428,6 +441,7 @@ Result scan_matroska(const Window& file, std::size_t max_bytes) {
                 case 0xAEu: {  // TrackEntry
                     // Read this track's type and codec.
                     std::uint64_t track_type = 0;
+                    std::uint64_t track_number = 0;
                     std::string codec;
                     EbmlReader inner{data.data(), payload_end, payload};
                     while (!inner.at_end()) {
@@ -439,12 +453,12 @@ Result scan_matroska(const Window& file, std::size_t max_bytes) {
                             break;
                         }
                         const std::size_t child_payload = inner.position;
-                        const std::size_t child_end =
-                            child_unknown ? payload_end
-                                          : (std::min<std::size_t>)(
-                                                payload_end,
-                                                child_payload + static_cast<std::size_t>(child_size));
-                        if (child_id == 0x83u && child_size >= 1) {  // TrackType
+                        if (child_unknown || child_size > payload_end - child_payload) break;
+                        const auto child_end = child_payload + static_cast<std::size_t>(child_size);
+                        if (child_id == 0xD7u && child_size >= 1 && child_size <= 8) {
+                            for (auto j = child_payload; j < child_end; ++j)
+                                track_number = (track_number << 8) | data[j];
+                        } else if (child_id == 0x83u && child_size >= 1) {  // TrackType
                             track_type = data[child_payload];
                         } else if (child_id == 0x86u) {  // CodecID
                             codec.assign(reinterpret_cast<const char*>(data.data() + child_payload),
@@ -454,9 +468,10 @@ Result scan_matroska(const Window& file, std::size_t max_bytes) {
                     }
                     if (track_type == 2u) {  // audio
                         if (first_audio_codec.empty()) first_audio_codec = codec;
-                        if (codec == "A_EAC3") {
+                        if (codec == "A_EAC3" && (!wanted || audio_seen == *wanted)) {
                             result.eac3 = true;
                             result.audio_index = audio_seen;
+                            result.track_id = track_number;
                             result.codec = codec;
                             found = true;
                         }
@@ -511,7 +526,7 @@ bool is_container_extension(const char* extension) {
     return false;
 }
 
-Result scan(const std::string& path, std::size_t max_bytes) {
+Result scan(const std::string& path, std::size_t max_bytes, std::optional<unsigned> audio_index) {
     Result result;
     Window file;
     if (!file.open(path)) {
@@ -531,9 +546,9 @@ Result scan(const std::string& path, std::size_t max_bytes) {
     // Matroska starts with the EBML header element (0x1A45DFA3); ISO base media
     // starts with a box whose type is at offset 4 ("ftyp" for a normal file).
     if (head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3) {
-        result = scan_matroska(file, max_bytes);
+        result = scan_matroska(file, max_bytes, audio_index);
     } else {
-        result = scan_mp4(file, max_bytes);
+        result = scan_mp4(file, max_bytes, audio_index);
     }
     joc_log::line("container: %s -> %s (eac3=%d audio#%u codec=%s)", file_name_of(path).c_str(),
                   result.detail.c_str(), result.eac3 ? 1 : 0, result.audio_index,
