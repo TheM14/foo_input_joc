@@ -12,7 +12,7 @@
 
 **Supported E-AC-3 JOC tracks play without FFmpeg.** The component includes [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0), which reads the selected track, decodes the underlying audio and reconstructs the audio objects. Rosella or the Dolby Equal-Power speaker renderer produces the output. Only [PCM takeover](#pcm-takeover) requires a separate FFmpeg installation.
 
-This applies to builds from the current source. The `foo_input_joc v1.0.0` release still requires FFmpeg for JOC playback.
+The built-in E-AC-3 decoder is available starting with v1.1.0. Version 1.0.0 still requires FFmpeg for JOC playback.
 
 ## Installation and first playback
 
@@ -66,7 +66,7 @@ Open **Preferences → Tools → JOC decoder**. Apply changes and reopen the tra
 | Binaural mode | `mid` | Choose the listening distance in the model. Use `near` for closer sources or `far` for more distant ones. |
 | Room tail (s) | 5 | Controls the room response after the input ends. Entering 0 still selects the five-second default. A known duration limits the actual output length. |
 | Apply gain | On, 0 dB | Adjust rendering gain. Use a negative value to leave headroom for peaks. Turning this off applies 0 dB. |
-| Dolby Dialnorm loudness | Off | Adjust levels using the dialogue normalization metadata with a target of −31 dBFS. Applies only to six-channel JOC base audio. |
+| Dolby Dialnorm loudness | Off | Use dialogue normalization metadata to adjust 5.1, 7.1 and 5.1.2 JOC base audio to a target of −31 dBFS. |
 | Force 24-bit output (int24) | Off | JOC normally delivers float32. Enabling this delivers fixed-point int24 and logs the number of samples clipped at full scale. |
 | Swap side and rear channels | Off | Exchange the two surround pairs on speaker layouts that have both. |
 | Take over PCM sources | Off | Send supported non-JOC audio through [binaural rendering](#pcm-takeover). |

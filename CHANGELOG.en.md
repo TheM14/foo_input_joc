@@ -2,6 +2,21 @@
 
 [简体中文](CHANGELOG.md) · [Installation and settings](README.en.md)
 
+## v1.1.0
+
+**Supported E-AC-3 JOC (Dolby Atmos) tracks now play without FFmpeg.** With [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0) built in, the component reads and decodes JOC audio directly from raw E-AC-3 streams and MP4, MOV, Matroska and WebM files.
+
+### Upgrading
+
+- **If you only play JOC**, you can leave PCM takeover off and keep your existing FFmpeg path. Binaural rendering still requires your own Rosella `.personalized_headphone` model. Speaker output requires no model.
+- **PCM takeover** still requires FFmpeg with `libsoxr` support and decodes the entire track to a temporary WAV before playback. The path setting is now labeled **FFmpeg (PCM)**.
+- If PCM takeover cannot start FFmpeg, the component lets other decoders try the file and shows a message in the foobar2000 console once per session. JOC playback is unaffected.
+
+### Playback changes
+
+- **Dolby Dialnorm** now supports 7.1 and 5.1.2 JOC tracks alongside 5.1. The setting remains off by default. If you already enabled it, the component now adjusts these eight-channel tracks using their dialogue normalization metadata, with a target of −31 dBFS.
+- Dekophony now decodes the **base audio** one frame at a time. Sample values may differ slightly from v1.0.0.
+
 ## v1.0.0
 
 foo_input_joc now uses [Dekophony 2.0.0](https://github.com/TheM14/Dekophony/tree/v2.0.0) to reconstruct and render JOC audio objects. E-AC-3 JOC playback and PCM takeover share the same streaming API.

@@ -12,7 +12,7 @@
 
 **播放受支持的 E-AC-3 JOC 音轨无需安装 FFmpeg。** 组件内置 [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0)，直接读取音轨、解码基础音频并还原音频对象，再由 Rosella 或 Dolby Equal-Power 渲染器生成输出。只有[普通 PCM 接管](#pcm-takeover)需要另行准备 FFmpeg。
 
-以上适用于当前源码构建。使用 `foo_input_joc v1.0.0` 发布包时，播放 JOC 仍需配置 FFmpeg。
+组件从 v1.1.0 起内置 E-AC-3 解码器。使用 v1.0.0 播放 JOC 仍需配置 FFmpeg。
 
 <a name="installation-and-first-playback"></a>
 
@@ -72,7 +72,7 @@
 | 双耳模式 | `mid` | 选择模型中的听音距离，`near` 较近，`far` 较远。 |
 | 房间尾音（秒） | 5 | 控制双耳渲染结束后的房间响应。填 0 仍使用默认的 5 秒。已知时长会限制实际输出长度。 |
 | 应用增益 | 开启，0 dB | 调整渲染增益。若峰值过高，可填负值留出余量。关闭后按 0 dB 处理。 |
-| Dolby Dialnorm 响度均衡 | 关闭 | 按码流中的对白响度信息调整电平，目标为 −31 dBFS。仅对六声道 JOC 基础音频生效。 |
+| Dolby Dialnorm 响度均衡 | 关闭 | 根据对白响度元数据调整 5.1、7.1 和 5.1.2 JOC 基础音频的电平，目标为 −31 dBFS。 |
 | 强制 24bit 输出（int24） | 关闭 | JOC 默认交付 float32。开启后交付定点 int24，超出满刻度的样本会被截断并计入日志。 |
 | 交换侧环绕与后环绕声道 | 关闭 | 仅在同时包含两对环绕声道的扬声器布局中交换这两对输出。 |
 | 接管普通 PCM 源 | 关闭 | 将支持的非 JOC 音频送入[双耳渲染](#pcm-takeover)。 |

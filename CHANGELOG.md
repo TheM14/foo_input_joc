@@ -2,6 +2,21 @@
 
 [English](CHANGELOG.en.md) · [安装与设置](README.md)
 
+## v1.1.0
+
+**播放受支持的 E-AC-3 JOC（Dolby Atmos）音轨不再需要 FFmpeg。** 组件内置 [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0)，可直接解码 E-AC-3 JOC 裸流，并从 MP4、MOV、Matroska 和 WebM 容器中提取和解码 JOC 音轨。
+
+### 升级说明
+
+- **只听 JOC** 的用户可以关闭普通 PCM 接管，无需清除已有的 FFmpeg 路径。双耳渲染仍需自备 Rosella `.personalized_headphone` 模型，扬声器输出无需模型。
+- **普通 PCM 接管**仍需支持 `libsoxr` 的 FFmpeg，并会在播放前将整条音轨解码为临时 WAV。路径设置现标为 **FFmpeg (PCM)**。
+- 如果普通 PCM 接管无法启动 FFmpeg，组件会把文件交给其他解码器尝试播放。每次启动 foobar2000 后，控制台只在首次遇到此问题时提示。JOC 播放不受影响。
+
+### 播放变化
+
+- **Dolby Dialnorm 响度均衡**在原有 5.1 支持的基础上，新增对 7.1 和 5.1.2 JOC 音轨的支持。此选项默认关闭。若此前已开启，升级后这些八声道音轨也会根据对白响度元数据调整电平，目标为 −31 dBFS。
+- **基础音频**改由 Dekophony 逐帧解码，输出采样值可能与 v1.0.0 略有差异。
+
 ## v1.0.0
 
 foo_input_joc 现使用 [Dekophony 2.0.0](https://github.com/TheM14/Dekophony/tree/v2.0.0) 重建和渲染 JOC 音频对象。E-AC-3 JOC 播放和普通 PCM 接管共用一套流式接口。
