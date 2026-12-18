@@ -434,7 +434,7 @@ struct Eac3Input::Impl {
         surround51 = !seven_channel_config(config);
         native::RawOptions options;
         options.core_only = surround51;
-        options.target_level = settings.dialnorm && surround51 ? -31 : 0;
+        options.target_level = settings.dialnorm ? -31 : 0;
         options.drc_scale = 0;
         decoder = std::make_unique<native::RawDecoder>(options);
         limit = settings.input_frame_limit;

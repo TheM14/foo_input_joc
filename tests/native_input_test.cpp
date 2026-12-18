@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <span>
 #include <stdexcept>
 
 namespace {
@@ -50,13 +51,12 @@ struct Fixture {
 
 constexpr unsigned count = 640;  // more than two demux windows
 
-std::vector<float> reference(int target) {
+std::vector<float> reference(std::span<const std::uint8_t> bytes, int target) {
     using namespace dekophony::eac3;
     RawOptions options;
-    options.core_only = true;
     options.target_level = target;
     RawDecoder decoder(options);
-    decoder.push(carrier);
+    decoder.push(bytes);
     decoder.finish();
     RawPcm pcm;
     require(decoder.next(pcm) == RawDecoder::Result::Frame && !pcm.concealed, "valid test frame");
@@ -64,6 +64,69 @@ std::vector<float> reference(int target) {
     std::vector<float> values;
     for (double v : pcm.interleaved) values.push_back(static_cast<float>(v));
     return values;
+}
+
+// Both syncframes carry a CRC over everything after the syncword.
+void update_crc(std::span<std::uint8_t> frame) {
+    unsigned crc = 0;
+    for (std::size_t i = 2; i < frame.size() - 2; ++i) {
+        crc ^= frame[i] << 8;
+        for (int bit = 0; bit < 8; ++bit)
+            crc = ((crc << 1) & 0xffff) ^ ((crc & 0x8000) ? 0x8005 : 0);
+    }
+    frame[frame.size() - 2] = static_cast<std::uint8_t>(crc >> 8);
+    frame.back() = static_cast<std::uint8_t>(crc);
+}
+
+Bytes eight_channel_frame(unsigned config, unsigned pair) {
+    auto core = carrier;
+    core[200] |= static_cast<std::uint8_t>(config << 2);  // joc_dmx_config_idx
+    update_crc(core);
+
+    // Two dependent channels with zero bit allocation and dither. Insert the
+    // speaker pair in chanmap (bits 52..67) before computing the checksum.
+    std::array<std::uint8_t, 64> dependent = {
+        0x0b, 0x77, 0x40, 0x1f, 0x34, 0x85, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xa7, 0xcf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xcf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xcf,
+        0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe2, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xcf, 0x9f, 0x3e, 0x7c,
+        0xf9, 0xf3, 0xe7, 0xcf, 0x9f, 0x3e, 0x7c, 0xf9, 0xf3, 0xe7, 0xcf, 0x80, 0x00, 0x00, 0x00, 0x00,
+    };
+    dependent[7] = static_cast<std::uint8_t>(pair >> 4);
+    dependent[8] = static_cast<std::uint8_t>(pair << 4);
+    update_crc(dependent);
+    Bytes bytes(core.begin(), core.end());
+    bytes.insert(bytes.end(), dependent.begin(), dependent.end());
+    return bytes;
+}
+
+void check_dialnorm(const Fixture& file, const Bytes& bytes) {
+    file.write(bytes);
+    const auto original = reference(bytes, 0);
+    const auto normalized = reference(bytes, -31);
+    require(original.size() == 8 * 1536 && normalized.size() == original.size(), "reference shape");
+    // A -20 dB programme needs 11 dB of attenuation, including the extra pair.
+    const double gain = std::pow(10.0, -11.0 / 20.0);
+    for (unsigned ch = 0; ch < 8; ++ch) {
+        double peak = 0, scaled = 0;
+        for (std::size_t i = ch; i < original.size(); i += 8) {
+            peak = std::max(peak, std::abs(double(original[i])));
+            scaled = std::max(scaled, std::abs(double(normalized[i])));
+        }
+        // Coded silence has no dither in LFE, so that channel stays silent.
+        if (ch == 3 && peak == 0) require(scaled == 0, "silent LFE");
+        else require(peak > 0 && std::abs(scaled / peak - gain) < 1e-6, "per-channel Dialnorm gain");
+    }
+    for (bool enabled : {false, true}) {
+        joc_decode::Settings settings;
+        settings.dialnorm = enabled;
+        joc_decode::Eac3Input input;
+        joc_decode::Eac3Frame frame;
+        std::string error;
+        if (!input.open(file.path, settings, &error, {}) || !input.next(frame, &error, {}))
+            throw std::runtime_error(error);
+        require(frame.channels == 8 && frame.bytes == bytes, "complete eight-channel carrier");
+        require(frame.pcm == (enabled ? normalized : original), "eight-channel Dialnorm");
+    }
 }
 
 void exercise(const Fixture& file, joc_decode::Settings settings) {
@@ -81,7 +144,7 @@ void exercise(const Fixture& file, joc_decode::Settings settings) {
         require(std::ranges::all_of(frame.pcm, [](float v) { return std::isfinite(v); }), "finite PCM");
         if (!i) first = frame.pcm;
     }
-    require(first == reference(0), "Dialnorm off");
+    require(first == reference(carrier, 0), "Dialnorm off");
     require(input.next(frame, &error, {}) && frame.bytes.empty(), "EOF");
     require(input.seek(count - 1, &error, {}), "last frame seek");
     require(input.next(frame, &error, {}) && frame.pcm == first && !frame.bytes.empty(), "decoder reset");
@@ -94,7 +157,7 @@ void exercise(const Fixture& file, joc_decode::Settings settings) {
     settings.dialnorm = true;
     require(input.open(file.path, settings, &error, {}), "restart with Dialnorm");
     require(input.next(frame, &error, {}) && !frame.bytes.empty(), "read limited prefix");
-    require(frame.pcm != first && frame.pcm == reference(-31), "Dialnorm on");
+    require(frame.pcm != first && frame.pcm == reference(carrier, -31), "Dialnorm on");
     require(input.next(frame, &error, {}) && frame.bytes.empty(), "limit respected");
     input.close();
     if (settings.input_kind == InputKind::kContainer) {
@@ -130,6 +193,9 @@ void run() {
     raw.resize(raw.size() + 128);
     bare.write(raw);
     exercise(bare, settings);
+    check_dialnorm(bare, eight_channel_frame(1, 0x0200));  // 7.1, Lrs/Rrs
+    check_dialnorm(bare, eight_channel_frame(2, 0x0010));  // 5.1.2, Vhl/Vhr
+    check_dialnorm(bare, eight_channel_frame(4, 0x0004));  // 5.1.2, Lts/Rts
 
     mkv.write(mux);
     const auto track = joc_container::scan(mkv.path);

@@ -14,7 +14,7 @@
 //     --tail S                    binaural tail seconds (default 5)
 //     --container                 select the first E-AC-3 track in an MP4 or Matroska file
 //     --audio-index N             select a specific audio ordinal instead
-//     --dialnorm                  apply -31 dBFS dialogue normalization to 5.1 carriers
+//     --dialnorm                  apply -31 dBFS dialogue normalization to JOC carriers
 //     --ffmpeg PATH               retained for old test plans, unused by JOC
 //     --max-frames N              stop after N output frames (0 = all)
 //     --max-input-frames N        stop feeding the renderer after N syncframes

@@ -35,7 +35,7 @@ struct Values {
     bool swap_side_rear = false;
     // FFmpeg decodes ordinary inputs for Dekophony's binaural renderer.
     bool take_over_pcm = false;
-    // Apply Dolby Dialnorm to six-channel JOC carriers at -31 dBFS.
+    // Apply Dolby Dialnorm to JOC carriers at -31 dBFS.
     bool dialnorm = false;
     unsigned object_delay_samples = 1473;
     unsigned native_threads = 0;
