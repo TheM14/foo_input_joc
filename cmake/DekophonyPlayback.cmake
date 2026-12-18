@@ -5,7 +5,7 @@ set(DEKOPHONY_BUILD_FRAMEWORK OFF)
 find_package(Threads REQUIRED)
 include("${dekophony}/cmake/DekophonyNative.cmake")
 
-# v2.0.0 respects DEKOPHONY_STATIC in the core API only. Generate
+# v2.1.0 respects DEKOPHONY_STATIC in the core API only. Generate
 # build-tree versions of the five module headers, preserving the calling
 # convention, records and function declarations. Fail if the ABI glue changes.
 function(joc_static_header module name)
@@ -59,8 +59,10 @@ endforeach()
 dekophony_native_settings(dekophony_stream_static)
 target_compile_features(dekophony_stream_static PUBLIC cxx_std_20)
 target_compile_definitions(dekophony_stream_static PUBLIC DEKOPHONY_STATIC PRIVATE EJOC_STATIC)
+# The host uses the public C++ packet demuxer and incremental RawDecoder.
+set(eac3_include "${dekophony}/module/eac3_decoder/include")
 target_include_directories(dekophony_stream_static
-    PUBLIC "${static_include}" "${dekophony}/include"
+    PUBLIC "${static_include}" "${dekophony}/include" "${eac3_include}"
     PRIVATE "${dekophony}/core" "${dekophony}/module/emdf/include")
 # joc_rebuilder already embeds the EMDF/OAMD and syncframe reader objects.
 target_link_libraries(dekophony_stream_static PRIVATE ${playback_modules} Threads::Threads)
@@ -74,7 +76,7 @@ if(MSVC)
             ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib")
         string(APPEND playback_libs "$(MSBuildThisFileDirectory)$<TARGET_FILE_NAME:${target}>;")
     endforeach()
-    string(REPLACE "&" "&amp;" playback_includes "${static_include};${dekophony}/include")
+    string(REPLACE "&" "&amp;" playback_includes "${static_include};${dekophony}/include;${eac3_include}")
     configure_file("${CMAKE_CURRENT_LIST_DIR}/DekophonyPlayback.props.in"
         "${CMAKE_CURRENT_BINARY_DIR}/DekophonyPlayback.props.in" @ONLY)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lib/$<CONFIG>/DekophonyPlayback.props"

@@ -1,6 +1,8 @@
 // Link and exercise the public playback interface without an SDK, media or HRTF.
 #include "dekophony_stream.h"
 #include "dekophony_eac3.h"
+#include "dekophony/eac3_demux.h"
+#include "dekophony/eac3_raw.h"
 #include "dekophony_equal_power.h"
 #include "dekophony_joc.h"
 #include "dekophony_multichannel_pcm.h"
@@ -21,6 +23,15 @@ void require(bool pass, const char* operation) {
 }
 
 void check_interfaces() {
+    static_assert(DEKOPHONY_EAC3_ABI_VERSION == 2, "review the native E-AC-3 API");
+    dekophony::eac3::RawDecoder decoder;
+    dekophony::eac3::RawPcm pcm;
+    require(decoder.next(pcm) == dekophony::eac3::RawDecoder::Result::NeedInput, "empty decoder");
+    decoder.finish();
+    require(decoder.next(pcm) == dekophony::eac3::RawDecoder::Result::End, "decoder EOF");
+    dekophony::eac3::demux::Report report;
+    require(!dekophony::eac3::demux::read_memory({}, {}, report, {}).ok(), "empty container");
+
     require(dekophony_abi_version() == DEKOPHONY_ABI_VERSION &&
             std::strcmp(dekophony_version_string(), DEKOPHONY_VERSION_STRING) == 0, "core version");
     require(dekophony_eac3_abi_version() == DEKOPHONY_EAC3_ABI_VERSION &&
