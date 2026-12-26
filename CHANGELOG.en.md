@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) · [Installation and settings](README.en.md)
 
+## v1.2.0
+
+**The component now plays `.eb3` files encoded in Blu-ray mode.** With [Dekophony 2.2.0](https://github.com/TheM14/Dekophony/tree/v2.2.0) built in, it plays E-AC-3 JOC tracks with or without embedded timecode. No conversion or FFmpeg installation is needed.
+
+- For EB3 files with timecode, the component uses audio frame groups to determine duration and seek positions. The audio bitrate shown in Properties excludes the timecode headers.
+- Fixed a problem that could cause the component to miss JOC tracks or misread object reconstruction parameters when metadata spans multiple audio blocks in the same syncframe.
+
 ## v1.1.0
 
 **Supported E-AC-3 JOC (Dolby Atmos) tracks now play without FFmpeg.** With [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0) built in, the component reads and decodes JOC audio directly from raw E-AC-3 streams and MP4, MOV, Matroska and WebM files.

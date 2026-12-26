@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.en.md) · [安装与设置](README.md)
 
+## v1.2.0
+
+**支持播放 Blu-ray 模式下生成的 `.eb3` 文件。** 组件内置 [Dekophony 2.2.0](https://github.com/TheM14/Dekophony/tree/v2.2.0)，可直接播放带或不带时间码的 E-AC-3 JOC 音轨，无需转换文件或安装 FFmpeg。
+
+- 带时间码的 EB3 按音频帧组计算时长和定位播放位置。属性页显示的音频码率不计入时间码头。
+- 修复 JOC 元数据分散在同一同步帧的多个音频块时，组件可能漏检 JOC 或误读对象重建参数的问题。
+
 ## v1.1.0
 
 **播放受支持的 E-AC-3 JOC（Dolby Atmos）音轨不再需要 FFmpeg。** 组件内置 [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0)，可直接解码 E-AC-3 JOC 裸流，并从 MP4、MOV、Matroska 和 WebM 容器中提取和解码 JOC 音轨。
