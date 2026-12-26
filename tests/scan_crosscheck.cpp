@@ -6,10 +6,8 @@
 //   * the frame length the plugin derives from frmsiz, against dekophony_eac3_frame_bytes()
 //   * the plugin's JOC verdict, against whether dekophony_parse_eac3_frame() succeeds
 //
-// dekophony_parse_eac3_frame() is the core's [T2] verification tier.  A media host must
-// not build on that tier, which is exactly why the plugin has its own gate -- but
-// it is the right reference for proving the gate agrees with the renderer, and
-// that is what this tool is for.
+// The gate uses the JOC module's frame API. The core diagnostic wrapper uses
+// the same parser, so this checks agreement between the two entry points.
 
 #include <cstdio>
 #include <cstring>

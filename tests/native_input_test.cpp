@@ -1,6 +1,6 @@
 // Synthetic transport test. The 5.1 carrier is a coded silence frame
 // (48 kHz, dialnorm -20) with a short EMDF marker in the padding.
-// IDs 11 and 14 exercise the input gate only. No object rendering is assumed.
+// ID14 has one inactive object and sequence 1. No object rendering is assumed.
 #include "container_scan.h"
 #include "eac3_input.h"
 #include "dekophony/eac3_raw.h"
@@ -30,7 +30,7 @@ constexpr std::array<std::uint8_t, 208> carrier = {
     0xed, 0xa0, 0x3b, 0x01, 0xd8, 0x0e, 0xda, 0x03, 0xb0, 0x1d, 0x80, 0x00, 0x76, 0xd0, 0x1d, 0x80,
     0xec, 0x07, 0x6d, 0x01, 0xd8, 0x0e, 0xc0, 0x00, 0x3b, 0x68, 0x0e, 0xc0, 0x76, 0x03, 0xb6, 0x80,
     0xec, 0x07, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x58, 0x38,
-    0x00, 0x08, 0x02, 0xc2, 0x02, 0x00, 0x70, 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x78, 0xf0,
+    0x00, 0x0b, 0x02, 0xc2, 0x02, 0x00, 0x70, 0x41, 0x00, 0x01, 0x00, 0x00, 0x80, 0x00, 0xf9, 0x56,
 };
 
 void require(bool ok, const char* what) {
@@ -166,9 +166,68 @@ void exercise(const Fixture& file, joc_decode::Settings settings) {
     }
 }
 
+void append_eb3(Bytes& bytes, std::span<const std::uint8_t> group) {
+    // The timecode applies to the group, including any dependent substreams.
+    bytes.insert(bytes.end(), {0x01, 0x10, 0, 0, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0});
+    bytes.insert(bytes.end(), group.begin(), group.end());
+}
+
+void check_eb3(const Fixture& file) {
+    using namespace joc_decode;
+    Bytes timed(13, 0);
+    for (unsigned i = 0; i < count; ++i) append_eb3(timed, carrier);
+    Settings settings;
+    settings.stream_start_bytes = 13;
+    settings.stream_end_bytes = timed.size();
+    timed.resize(timed.size() + 128);
+    file.write(timed);
+    auto probe = probe_file(file.path, 0, settings.stream_start_bytes, settings.stream_end_bytes);
+    require(probe.readable && probe.timecoded && probe.joc && probe.frames == count, "EB3 probe");
+    require(probe.audio_bytes == count * carrier.size() && probe.duration_seconds == count * 0.032,
+            "exclude tags and timecode from EB3 bitrate and duration");
+    exercise(file, settings);
+
+    const auto group = eight_channel_frame(4, 0x0004);
+    timed.clear();
+    append_eb3(timed, group);
+    file.write(timed);
+    probe = probe_file(file.path);
+    require(probe.joc && probe.frames == 1 && probe.channels == 8 && probe.audio_bytes == group.size(),
+            "one timecode covers both syncframes");
+    std::string error;
+    Eac3Input input;
+    Eac3Frame frame;
+    require(input.open(file.path, {}, &error, {}) && input.next(frame, &error, {}), "single EB3 group");
+    require(frame.bytes == group && frame.pcm == reference(group, 0), "EB3 preserves dependent audio");
+    require(input.next(frame, &error, {}) && frame.bytes.empty(), "EB3 drains exactly once");
+    input.close();
+
+    timed.pop_back();
+    file.write(timed);
+    require(!probe_file(file.path).readable, "reject truncated EB3");
+    require(!input.open(file.path, {}, &error, {}), "reject truncated EB3 during playback");
+
+    auto plain = carrier;
+    plain[190] = 0; // Remove the EMDF syncword.
+    update_crc(plain);
+    timed.clear();
+    append_eb3(timed, plain);
+    file.write(timed);
+    probe = probe_file(file.path);
+    require(probe.readable && !probe.joc, "EB3 timecode alone does not imply JOC");
+    append_eb3(timed, carrier);
+    file.write(timed);
+    require(probe_file(file.path).joc, "allow JOC after the first EB3 frame");
+
+    file.write(group);
+    probe = probe_file(file.path);
+    require(probe.joc && !probe.timecoded && probe.frames == 1, "EB3 without timecode is raw");
+}
+
 void run() {
     const auto base = "native-" + std::to_string(GetCurrentProcessId());
-    Fixture bare{base + ".ec3"}, mkv{base + ".mka"};
+    Fixture bare{base + ".ec3"}, mkv{base + ".mka"}, eb3{base + ".eb3"};
+    check_eb3(eb3);
     // A short tagged raw stream and a Matroska file with a nonconsecutive
     // TrackNumber. Track 130 is the second audio stream, following AAC.
     Bytes raw(13, 0);

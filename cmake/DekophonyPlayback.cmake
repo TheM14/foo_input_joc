@@ -5,7 +5,7 @@ set(DEKOPHONY_BUILD_FRAMEWORK OFF)
 find_package(Threads REQUIRED)
 include("${dekophony}/cmake/DekophonyNative.cmake")
 
-# v2.1.0 respects DEKOPHONY_STATIC in the core API only. Generate
+# Dekophony respects DEKOPHONY_STATIC in the core API only. Generate
 # build-tree versions of the five module headers, preserving the calling
 # convention, records and function declarations. Fail if the ABI glue changes.
 function(joc_static_header module name)

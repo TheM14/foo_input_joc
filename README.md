@@ -10,7 +10,7 @@
 | 用音箱听 JOC | 扬声器布局 | 2.0 至 9.1.6 | 否 |
 | 用耳机听普通立体声或环绕声 | [接管普通 PCM 源](#pcm-takeover) | 双耳立体声 | 是 |
 
-**播放受支持的 E-AC-3 JOC 音轨无需安装 FFmpeg。** 组件内置 [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0)，直接读取音轨、解码基础音频并还原音频对象，再由 Rosella 或 Dolby Equal-Power 渲染器生成输出。只有[普通 PCM 接管](#pcm-takeover)需要另行准备 FFmpeg。
+**播放受支持的 E-AC-3 JOC 音轨无需安装 FFmpeg。** 组件内置 [Dekophony 2.2.0](https://github.com/TheM14/Dekophony/tree/v2.2.0)，直接读取音轨、解码基础音频并还原音频对象，再由 Rosella 或 Dolby Equal-Power 渲染器生成输出。只有[普通 PCM 接管](#pcm-takeover)需要另行准备 FFmpeg。
 
 组件从 v1.1.0 起内置 E-AC-3 解码器。使用 v1.0.0 播放 JOC 仍需配置 FFmpeg。
 
@@ -29,12 +29,13 @@
 | 文件类型 | 扩展名 |
 |---|---|
 | E-AC-3 裸流 | `.eac3` `.ec3` |
+| Blu-ray E-AC-3 JOC（带或不带时间码） | `.eb3` |
 | MP4 / MOV | `.mp4` `.m4a` `.m4b` `.m4p` `.m4r` `.mov` |
 | Matroska / WebM | `.mkv` `.mka` `.webm` |
 
 组件支持 48 kHz、每个音频帧 1536 个采样的 JOC 音轨，基础音频可以是 5.1、7.1 或 5.1.2。多音轨容器中，组件检查找到的第一条 E-AC-3 音轨，不提供手动选轨。`joc_container` 和日志中的 `audio track` 从 0 开始计数。若 JOC 位于另一条 E-AC-3 音轨，可先将该轨单独封装到受支持的容器中。
 
-容器需包含未加密、可独立读取的音轨。复杂的 MP4 编辑列表、依赖外部初始化段的片段等可能无法播放，详见 [Dekophony 原生输入限制](https://github.com/TheM14/Dekophony/blob/v2.1.0/module/eac3_decoder/README.md)。
+容器需包含未加密、可独立读取的音轨。复杂的 MP4 编辑列表、依赖外部初始化段的片段等可能无法播放，详见 [Dekophony 原生输入限制](https://github.com/TheM14/Dekophony/blob/v2.2.0/module/eac3_decoder/README.md)。
 
 默认情况下，非 JOC 文件交给 foobar2000 的其他解码器。组件不接管传输流（`.ts`、`.m2ts`）或 DSD 文件（`.dsf`、`.dff`），也不提供 ADM BWF 导出。
 

@@ -148,6 +148,8 @@ std::string resolve_hrtf_file(const Settings& settings);
 struct FileProbe {
     bool readable = false;
     bool joc = false;              // at least one examined syncframe carries JOC
+    bool timecoded = false;        // Blu-ray EB3 with a prefix per audio frame
+    std::uint64_t audio_bytes = 0; // EB3 payload only, excluding timecode and tags
     std::uint32_t sample_rate = 0;
     std::uint32_t channels = 0;    // six or eight channels including LFE
     std::uint64_t frames = 0;      // E-AC-3 audio frames in the file
@@ -155,11 +157,10 @@ struct FileProbe {
     std::string detail;
 };
 
-// Walks the file's syncframes.  Cheap enough for a Media Library scan: it only
-// does pointer arithmetic over the stream, no decoding, no HRTF work.  The walk
-// starts at `start_offset`, which is where the stream begins behind a tag area.
+// Inspect a raw or timecoded stream between the tags, without decoding PCM.
 FileProbe probe_file(const std::string& path, std::size_t max_scan_bytes = 0,
-                     std::uint64_t start_offset = 0, std::uint64_t end_offset = 0);
+                     std::uint64_t start_offset = 0, std::uint64_t end_offset = 0,
+                     const AbortCheck& check = {});
 
 // Read a short prefix of the selected track without decoding or rendering.
 bool probe_container_joc(const std::string& path, std::uint64_t track_id, bool* joc,

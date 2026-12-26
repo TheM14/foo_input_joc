@@ -10,7 +10,7 @@
 | JOC on speakers | Speaker layout | 2.0 to 9.1.6 | No |
 | Stereo or surround music on headphones | [Take over PCM sources](#pcm-takeover) | Binaural stereo | Yes |
 
-**Supported E-AC-3 JOC tracks play without FFmpeg.** The component includes [Dekophony 2.1.0](https://github.com/TheM14/Dekophony/tree/v2.1.0), which reads the selected track, decodes the underlying audio and reconstructs the audio objects. Rosella or the Dolby Equal-Power speaker renderer produces the output. Only [PCM takeover](#pcm-takeover) requires a separate FFmpeg installation.
+**Supported E-AC-3 JOC tracks play without FFmpeg.** The component includes [Dekophony 2.2.0](https://github.com/TheM14/Dekophony/tree/v2.2.0), which reads the selected track, decodes the underlying audio and reconstructs the audio objects. Rosella or the Dolby Equal-Power speaker renderer produces the output. Only [PCM takeover](#pcm-takeover) requires a separate FFmpeg installation.
 
 The built-in E-AC-3 decoder is available starting with v1.1.0. Version 1.0.0 still requires FFmpeg for JOC playback.
 
@@ -27,12 +27,13 @@ The built-in E-AC-3 decoder is available starting with v1.1.0. Version 1.0.0 sti
 | File type | Extensions |
 |---|---|
 | Raw E-AC-3 | `.eac3` `.ec3` |
+| Blu-ray E-AC-3 JOC with or without timecode | `.eb3` |
 | MP4 / MOV | `.mp4` `.m4a` `.m4b` `.m4p` `.m4r` `.mov` |
 | Matroska / WebM | `.mkv` `.mka` `.webm` |
 
 The component supports 48 kHz JOC tracks with 1,536 samples per audio frame and 5.1, 7.1 or 5.1.2 base audio. In a container with multiple tracks, it checks the first E-AC-3 track it finds. There is no manual track selector. Audio track numbers in `joc_container` and the log start at 0. If another E-AC-3 track carries JOC, you can remux that track into a separate supported container.
 
-The track must be unencrypted and self-contained. Complex MP4 edit lists and fragments that require an external initialization segment may prevent playback. See [Dekophony's native input limitations](https://github.com/TheM14/Dekophony/blob/v2.1.0/module/eac3_decoder/README.en.md).
+The track must be unencrypted and self-contained. Complex MP4 edit lists and fragments that require an external initialization segment may prevent playback. See [Dekophony's native input limitations](https://github.com/TheM14/Dekophony/blob/v2.2.0/module/eac3_decoder/README.en.md).
 
 By default, foobar2000's other decoders handle non-JOC files. The component skips transport streams (`.ts`, `.m2ts`) and DSD files (`.dsf`, `.dff`). It does not export ADM BWF.
 

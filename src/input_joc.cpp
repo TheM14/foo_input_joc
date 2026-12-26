@@ -25,7 +25,6 @@
 #include <string>
 
 #include "container_scan.h"
-#include "eac3_scan.h"
 #include "joc_decode.h"
 #include "log.h"
 #include "pcm_source.h"
@@ -34,7 +33,6 @@
 
 namespace {
 
-constexpr std::size_t kSniffBytes = 256u * 1024u;
 constexpr std::size_t kRunFrames = 4096u;
 constexpr unsigned kSampleRate = 48000;
 
@@ -350,20 +348,6 @@ public:
                           static_cast<unsigned long long>(m_stream_start));
         }
 
-        pfc::array_t<t_uint8> buffer;
-        buffer.set_size(kSniffBytes);
-        const std::size_t got = m_file->read(buffer.get_ptr(), kSniffBytes, abort);
-        const joc_eac3::ScanResult scan = joc_eac3::scan(buffer.get_ptr(), got, 8);
-
-        joc_log::line("decoder: open \"%s\" reason=1 bytes=%llu frames=%llu with_joc=%llu",
-                        m_path.c_str(), static_cast<unsigned long long>(got),
-                        static_cast<unsigned long long>(scan.frames_examined),
-                        static_cast<unsigned long long>(scan.frames_with_joc));
-
-        if (scan.joc != joc_eac3::JocState::kYes) {
-            open_pcm_fallback(abort, 0, scan.detail);
-            return;
-        }
         // The native reader validates the final syncframe. Exclude APEv2 and
         // ID3v1 using the same SDK tag reader that supplies file properties.
         try {
@@ -374,7 +358,18 @@ public:
             abort.check();
             joc_log::line("decoder: cannot inspect trailing tags: %s", error.what());
         }
-        joc_log::line("decoder: claiming this file as E-AC-3 JOC (bare stream)");
+        m_probe = joc_decode::probe_file(m_native_path.get_ptr(), 0, m_stream_start, m_stream_end,
+                                         [&abort] { return !abort.is_aborting(); });
+        abort.check();
+        if (!m_probe.readable) {
+            decline("decoder: cannot inspect audio stream (%s)", m_probe.detail.c_str());
+            throw exception_io_unsupported_format();
+        }
+        if (!m_probe.joc) {
+            open_pcm_fallback(abort, 0, m_probe.detail.c_str());
+            return;
+        }
+        joc_log::line("decoder: claiming %s as E-AC-3 JOC (%s)", m_path.c_str(), m_probe.detail.c_str());
         g_claimed.fetch_add(1, std::memory_order_relaxed);
         m_input_kind = joc_decode::InputKind::kBare;
     }
@@ -457,9 +452,7 @@ public:
         }
 
         const bool container = (m_input_kind == joc_decode::InputKind::kContainer);
-        const auto probe = container ? joc_decode::FileProbe{}
-                                     : joc_decode::probe_file(m_native_path.get_ptr(), 0,
-                                                              m_stream_start, m_stream_end);
+        const auto& probe = m_probe;
         const joc_decode::Settings settings = joc_settings::current();
 
         // A container knows its own duration even though the E-AC-3 syncframes are
@@ -508,7 +501,8 @@ public:
         // ends where the file ends: the tail is rendering, not playback time.
         m_engine.set_length(duration);
         if (duration > 0.0) {
-            const t_filesize bytes = m_file.is_valid() ? m_file->get_size(abort) : filesize_invalid;
+            const t_filesize bytes = probe.timecoded ? probe.audio_bytes
+                                    : m_file.is_valid() ? m_file->get_size(abort) : filesize_invalid;
             if (bytes != filesize_invalid && bytes > 0) {
                 info.info_set_bitrate(static_cast<t_int64>(
                     static_cast<double>(bytes) * 8.0 / duration / 1000.0));
@@ -522,7 +516,9 @@ public:
                                       : file_name_of(settings.hrtf_file).c_str());
         info.info_set_int("joc_frames", static_cast<t_int64>(frames));
         info.info_set("joc_scan", container ? m_container.detail.c_str() : probe.detail.c_str());
-        if (container) {
+        if (probe.timecoded) {
+            info.info_set("joc_container", "Blu-ray EB3");
+        } else if (container) {
             char text[128] = {};
             std::snprintf(text, sizeof(text), "%s (%s, audio track %u)",
                           joc_container::kind_name(m_container.kind),
@@ -823,8 +819,9 @@ public:
         if (joc_settings::read().take_over_pcm && is_pcm_takeover_extension(extension)) {
             return true;
         }
-        return (extension != nullptr) &&
-               ((stricmp_utf8(extension, "eac3") == 0) || (stricmp_utf8(extension, "ec3") == 0));
+        return extension && (stricmp_utf8(extension, "eac3") == 0 ||
+                             stricmp_utf8(extension, "ec3") == 0 ||
+                             stricmp_utf8(extension, "eb3") == 0);
     }
 
     static bool g_is_our_content_type(const char* content_type) {
@@ -834,7 +831,7 @@ public:
         // must not end up claimed by an entry that will not decode it.
         static const char* const kTypes[] = {"audio/eac3", "audio/eac3joc", "audio/ec3",
                                             "audio/x-eac3", "E-AC-3",      "eac3",
-                                            "ec3"};
+                                            "ec3", "eb3", "audio/eb3"};
         for (const char* candidate : kTypes) {
             if (stricmp_utf8(content_type, candidate) == 0) return true;
         }
@@ -868,6 +865,7 @@ private:
     bool m_pcm_initialized = false;
     // The probe and playback use the same native track ID.
     joc_decode::InputKind m_input_kind = joc_decode::InputKind::kBare;
+    joc_decode::FileProbe m_probe;
     joc_container::Result m_container;
     std::vector<float> m_buffer;
     // What the host is told about the stream's channel map; see channel_map_for().
@@ -902,4 +900,4 @@ static input_singletrack_factory_t<input_joc> g_input_joc_factory;
 
 }  // namespace
 
-DECLARE_FILE_TYPE_EX("eac3;ec3", "E-AC-3 JOC file", "E-AC-3 JOC files");
+DECLARE_FILE_TYPE_EX("eac3;ec3;eb3", "E-AC-3 JOC file", "E-AC-3 JOC files");

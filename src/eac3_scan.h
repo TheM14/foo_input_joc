@@ -4,10 +4,8 @@
 // because container metadata (MP4 dec3, Matroska A_EAC3) says only "E-AC-3" and
 // the JOC flag inside it is frequently missing.
 //
-// A syncframe carries JOC when it holds exactly one top-level EMDF container
-// (syncword 0x5838, any of the eight bit alignments) whose payload list contains
-// both ID11 (OAMD) and ID14 (JOC) — the same per-frame test the rendering core
-// applies.  The stream counts as JOC when at least one examined audio frame
+// Let the JOC module select the EMDF container and reassemble split payloads.
+// The stream counts as JOC when at least one examined audio frame
 // carries one: in a 7-channel program the JOC payload lives in the dependent
 // substream while the independent substream is a plain 5.1 core, and an AC-3
 // core may precede it, so "every syncframe carries JOC" is not a valid rule.
@@ -43,6 +41,7 @@ enum class JocState {
 
 struct ScanResult {
     JocState joc = JocState::kUnknown;
+    int config = -1;  // First JOC downmix configuration in the window.
     std::size_t frames_examined = 0;
     std::size_t frames_with_joc = 0;
     std::size_t first_frame_bytes = 0;

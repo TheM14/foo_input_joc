@@ -36,19 +36,18 @@ bool fail(std::string* error, const std::string& detail) {
     return false;
 }
 
-// joc_dmx_config_idx of the first syncframe in the window that carries JOC, or -1
-// when the window holds none.  Only the first three bits of the JOC payload are
-// read, so this costs nothing next to a decode.
+// A Blu-ray timecode precedes the whole group, never each substream.
+constexpr std::size_t kEb3Header = 16;
+
+// Search both the independent and dependent syncframes in a demuxed group.
 int scan_config_idx(const std::uint8_t* data, std::size_t size) {
     std::size_t offset = 0;
     while (offset + 6u <= size) {
         const std::size_t bytes = joc_eac3::frame_bytes_at(data, size, offset);
         if (bytes == 0 || offset + bytes > size) break;
-        if (joc_eac3::frame_has_joc(data + offset, bytes)) {
-            unsigned config = 0;
-            if (joc_eac3::joc_config_idx(data + offset, bytes, &config)) {
-                return static_cast<int>(config);
-            }
+        unsigned config = 0;
+        if (joc_eac3::joc_config_idx(data + offset, bytes, &config)) {
+            return static_cast<int>(config);
         }
         offset += bytes;
     }
@@ -86,6 +85,12 @@ public:
         value.QuadPart = static_cast<LONGLONG>(offset);
         return SetFilePointerEx(handle_, value, nullptr, FILE_BEGIN) != FALSE;
     }
+    // A hint only. Dekophony validates the timecode and all frame boundaries.
+    bool eb3_prefix(std::uint64_t start) {
+        std::uint8_t prefix[2];
+        return seek(start) && read(prefix, sizeof(prefix)) == sizeof(prefix) &&
+               prefix[0] == 0x01 && prefix[1] == kEb3Header;
+    }
     std::uint64_t size() const {
         LARGE_INTEGER value{};
         if (handle_ == INVALID_HANDLE_VALUE || GetFileSizeEx(handle_, &value) == FALSE) return 0;
@@ -102,22 +107,70 @@ private:
     HANDLE handle_ = INVALID_HANDLE_VALUE;
 };
 
+// EB3 uses the single elementary track (ID zero) within the untagged range.
+// Container track IDs are nonzero and offsets refer to the whole file.
+struct TrackRange {
+    std::uint64_t id, start, end;
+};
+
 // read_at keeps Unicode and extended-length paths in the same Win32 reader.
 // Cancellation is checked even while the demuxer is walking container headers.
-Status demux_track(InputFile& file, std::uint64_t id, const AbortCheck& check,
+Status demux_track(InputFile& file, TrackRange track, const AbortCheck& check,
                    const demux::Sink& sink) {
-    if (!id) return Status::fail(DEKOPHONY_ERR_INPUT_FORMAT, "demux", "missing container track ID");
+    if (track.start >= track.end)
+        return Status::fail(DEKOPHONY_ERR_INPUT_FORMAT, "demux", "empty audio track");
     demux::Options options;
-    options.track = id;
+    options.track = track.id;
     demux::Report report;
-    return demux::read_at(file.size(), [&](std::uint64_t offset, std::span<std::uint8_t> dest) {
-        if ((check && !check()) || !file.seek(offset)) return std::size_t{};
+    return demux::read_at(track.end - track.start, [&](std::uint64_t offset, std::span<std::uint8_t> dest) {
+        if ((check && !check()) || !file.seek(track.start + offset)) return std::size_t{};
         return file.read(dest.data(), dest.size());
-    }, options, report, sink);
+    }, options, report, [&](demux::Packet&& packet) {
+        if (!track.id && report.format != demux::Format::Eb3)
+            return Status::fail(DEKOPHONY_ERR_INPUT_FORMAT, "demux", "expected a Blu-ray EB3 frame");
+        return sink(std::move(packet));
+    });
 }
 
 Status cancelled() {
     return Status::fail(DEKOPHONY_ERR_CANCELLED, "demux", "read cancelled");
+}
+
+FileProbe probe_eb3(InputFile& file, TrackRange track, const AbortCheck& check) {
+    FileProbe probe;
+    probe.timecoded = true;
+    const auto size = track.end - track.start;
+    std::uint64_t stride = 0;
+    bool constant = true;
+    int config = -1;
+    const auto status = demux_track(file, track, check, [&](demux::Packet&& packet) {
+        if (probe.frames < 8 && config < 0)
+            config = scan_config_idx(packet.payload.data(), packet.payload.size());
+        const auto bytes = kEb3Header + packet.payload.size();
+        if (!stride) stride = bytes;
+        constant &= bytes == stride;
+        ++probe.frames;
+        // Keep library scans bounded for fixed-rate EB3. For an uneven
+        // stream walk to EOF rather than counting partial groups as audio.
+        if (probe.frames == 8 && constant && size % stride == 0 && size > stride * 8) {
+            probe.frames = size / stride;
+            return cancelled();
+        }
+        return Status::success();
+    });
+    if (!status.ok() && status.code() != DEKOPHONY_ERR_CANCELLED) {
+        probe.detail = "EB3 demux: " + status.message();
+        probe.frames = 0;
+        return probe;
+    }
+    probe.readable = true;
+    probe.joc = config >= 0;
+    probe.sample_rate = 48000;
+    probe.channels = seven_channel_config(config) ? 8 : 6;
+    probe.audio_bytes = size - kEb3Header * probe.frames;
+    probe.duration_seconds = static_cast<double>(probe.frames) * kFrameSamples / 48000.0;
+    probe.detail = probe.joc ? "Blu-ray EB3 with timecode" : "no JOC in the EB3 prefix";
+    return probe;
 }
 
 // Dekophony delivers packets via a synchronous callback. Keep a bounded window
@@ -125,10 +178,10 @@ Status cancelled() {
 // worker touches the file until it is joined. It never calls into foobar2000.
 class ContainerReader {
 public:
-    ContainerReader(InputFile& file, std::uint64_t id)
-        : worker_([this, &file, id](std::stop_token stop) {
+    ContainerReader(InputFile& file, TrackRange track)
+        : worker_([this, &file, track](std::stop_token stop) {
             try {
-                const auto status = demux_track(file, id, [&] { return !stop.stop_requested(); },
+                const auto status = demux_track(file, track, [&] { return !stop.stop_requested(); },
                     [&](demux::Packet&& packet) {
                         std::span<const std::uint8_t> data(packet.payload);
                         while (!data.empty()) {
@@ -194,7 +247,8 @@ bool valid_carrier(const std::vector<native::Speaker>& positions, bool surround5
 }  // namespace
 
 FileProbe probe_file(const std::string& path, std::size_t max_scan_bytes,
-                     std::uint64_t start_offset, std::uint64_t end_offset) {
+                     std::uint64_t start_offset, std::uint64_t end_offset,
+                     const AbortCheck& check) {
     FileProbe probe;
     InputFile file;
     if (!file.open(path)) {
@@ -206,7 +260,9 @@ FileProbe probe_file(const std::string& path, std::size_t max_scan_bytes,
         probe.detail = "file too small to be E-AC-3";
         return probe;
     }
-    if (start_offset != 0 && !file.seek(start_offset)) {
+    if (file.eb3_prefix(start_offset))
+        return probe_eb3(file, {0, start_offset, size}, check);
+    if (!file.seek(start_offset)) {
         probe.detail = "cannot skip the leading tag area";
         return probe;
     }
@@ -271,11 +327,10 @@ FileProbe probe_file(const std::string& path, std::size_t max_scan_bytes,
         probe.detail = "frame count estimated from a variable frame size";
     }
 
-    const int config = scan_config_idx(buffer.data(), got);
     probe.frames = frames;
     probe.sample_rate = 48000;
     // Core audio channel count: the 5.1 configurations give 6, the 7-channel ones 8.
-    probe.channels = static_cast<unsigned>(seven_channel_config(config) ? 8 : 6);
+    probe.channels = static_cast<unsigned>(seven_channel_config(scan.config) ? 8 : 6);
     probe.duration_seconds =
         static_cast<double>(frames) * static_cast<double>(kFrameSamples) / 48000.0;
     return probe;
@@ -283,12 +338,13 @@ FileProbe probe_file(const std::string& path, std::size_t max_scan_bytes,
 
 bool probe_container_joc(const std::string& path, std::uint64_t track_id, bool* joc,
                          std::string* detail, const AbortCheck& check) {
+    if (!track_id) return fail(detail, "missing container track ID");
     InputFile file;
     if (!file.open(path)) return fail(detail, "cannot open the container");
     // Eight maximum-size syncframes cover the same sniff window as a bare file.
     constexpr std::size_t limit = 8u * 4096u;
     Bytes prefix;
-    const auto status = demux_track(file, track_id, check, [&](demux::Packet&& packet) {
+    const auto status = demux_track(file, {track_id, 0, file.size()}, check, [&](demux::Packet&& packet) {
         const auto n = std::min(limit - prefix.size(), packet.payload.size());
         prefix.insert(prefix.end(), packet.payload.begin(), packet.payload.begin() + n);
         return prefix.size() == limit ? cancelled() : Status::success();
@@ -306,6 +362,7 @@ bool probe_container_joc(const std::string& path, std::uint64_t track_id, bool* 
 struct Eac3Input::Impl {
     InputFile file;
     std::uint64_t track_id = 0;
+    bool timecoded = false;
     std::unique_ptr<ContainerReader> container;
     std::vector<std::uint64_t> offsets;
     std::uint64_t stream_end = 0;
@@ -368,8 +425,8 @@ struct Eac3Input::Impl {
         }
         if (!bytes.empty()) {
             ++position;
-            if (!container && position == offsets.size())
-                offsets.push_back(offsets.back() + bytes.size());
+            if (!track_id && position == offsets.size())
+                offsets.push_back(offsets.back() + bytes.size() + (timecoded ? kEb3Header : 0));
         }
         return true;
     }
@@ -384,21 +441,19 @@ struct Eac3Input::Impl {
         decoded = 0;
         if (decoder) decoder->reset();
 
-        if (track_id) {
-            // The packet API walks from the start. Drop complete audio frames
-            // before decoding, so edit-list timestamps never separate PCM and JOC.
-            position = 0;
+        // MP4/Matroska resume from the track start. EB3 can restart the
+        // demuxer directly at a previously visited group's timecode header.
+        position = track_id ? 0 : std::min<std::uint64_t>(frame, offsets.size() - 1);
+        const auto offset = track_id ? 0 : offsets[static_cast<std::size_t>(position)];
+        if (offset > stream_end) return fail(error, "invalid E-AC-3 file offset");
+        remaining = stream_end - offset;
+        if ((track_id || timecoded) && remaining) {
             try {
-                container = std::make_unique<ContainerReader>(file, track_id);
+                container = std::make_unique<ContainerReader>(file, TrackRange{track_id, offset, stream_end});
             } catch (const std::system_error& e) {
                 return fail(error, std::string("cannot start E-AC-3 demuxer: ") + e.what());
             }
-        } else {
-            position = std::min<std::uint64_t>(frame, offsets.size() - 1);
-            const auto offset = offsets[static_cast<std::size_t>(position)];
-            if (offset > stream_end || !file.seek(offset)) return fail(error, "cannot seek E-AC-3 file");
-            remaining = stream_end - offset;
-        }
+        } else if (!file.seek(offset)) return fail(error, "cannot seek E-AC-3 file");
         Bytes discard;
         while (position < frame) {
             if (check && !check()) return fail(error, "E-AC-3 seek cancelled");
@@ -411,13 +466,14 @@ struct Eac3Input::Impl {
     bool start(const std::string& path, const Settings& settings, std::string* error,
                const AbortCheck& check) {
         if (!file.open(path)) return fail(error, "cannot open the input file");
+        stream_end = file.size();
         if (settings.input_kind == InputKind::kContainer) {
             track_id = settings.track_id;
             if (!track_id) return fail(error, "missing container track ID");
         } else {
             offsets.push_back(settings.stream_start_bytes);
-            stream_end = file.size();
             if (settings.stream_end_bytes) stream_end = std::min(stream_end, settings.stream_end_bytes);
+            timecoded = file.eb3_prefix(settings.stream_start_bytes);
         }
         if (!restart(0, error, check)) return false;
 
