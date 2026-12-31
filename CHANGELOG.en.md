@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) · [Installation and settings](README.en.md)
 
+## v1.3.1
+
+**You can now lock AC-4 A-JOC binaural playback to `near`, `mid` or `far`.** Under **Preferences → Tools → JOC + AC-4 decoder**, enable **Force selected binaural mode for A-JOC**, apply the change and reopen the track.
+
+- The option is **off by default** to preserve playback behavior from v1.3.0. Each object follows the binaural mode specified by the track, including changes during playback. Objects without a specified mode use your selection.
+- **When enabled**, all objects use your selected mode, including those marked `Off` in the track. Object positions, motion and gain still follow the track.
+- Preferences and the `joc_render` field in track properties now show whether playback follows the track or forces your selected mode.
+
 ## v1.3.0
 
 **Added playback for AC-4 IMS and AC-4 A-JOC.** The component plays 48 kHz raw `.ac4` streams and AC-4 tracks in MP4, M4A and MOV files without FFmpeg.
