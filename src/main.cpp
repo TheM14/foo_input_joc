@@ -15,7 +15,7 @@
 
 // Kept in one place: the string reported to foobar2000 and written to the log
 // must not drift apart.
-#define JOC_VERSION "1.2.0"
+#define JOC_VERSION "1.3.0"
 
 #ifdef JOC_WITH_AC4_AJOC
 #define JOC_AC4_FORMATS ", AC-4 IMS and AC-4 A-JOC"

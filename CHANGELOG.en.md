@@ -2,6 +2,19 @@
 
 [简体中文](CHANGELOG.md) · [Installation and settings](README.en.md)
 
+## v1.3.0
+
+**Added playback for AC-4 IMS and AC-4 A-JOC.** The component plays 48 kHz raw `.ac4` streams and AC-4 tracks in MP4, M4A and MOV files without FFmpeg.
+
+- **AC-4 IMS** always outputs two channels. Select any speaker layout for stereo or choose binaural output to use your existing Rosella headphone model. If the model path is blank and the default model is missing, the component falls back to stereo.
+- **AC-4 A-JOC** supports Level 3 and Level 4. Render audio objects to speaker layouts from 2.0 to 9.1.6 or to headphones with Rosella. Background indexing starts during playback to speed up long seeks. Seeking beyond the indexed region can still take time.
+- **Dolby Dialnorm** now applies to both AC-4 formats. It remains off by default. When enabled, the decoder uses dialogue loudness metadata to adjust the level toward a target of −31 dBFS. Manual gain applies independently.
+
+### Upgrading
+
+- The component is now listed as **JOC + AC-4 Decoder**. Its settings are under **Preferences → Tools → JOC + AC-4 decoder**. Existing settings and decoder priority are preserved.
+- The component supports a single AC-4 track per container. If the file also contains E-AC-3, the component checks E-AC-3 first. A-JOC playback does not support fragmented MP4.
+
 ## v1.2.0
 
 **The component now plays `.eb3` files encoded in Blu-ray mode.** With [Dekophony 2.2.0](https://github.com/TheM14/Dekophony/tree/v2.2.0) built in, it plays E-AC-3 JOC tracks with or without embedded timecode. No conversion or FFmpeg installation is needed.

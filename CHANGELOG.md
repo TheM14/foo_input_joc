@@ -2,6 +2,19 @@
 
 [English](CHANGELOG.en.md) · [安装与设置](README.md)
 
+## v1.3.0
+
+**新增 AC-4 IMS 和 AC-4 A-JOC 播放支持。** 组件可直接播放 48 kHz 的 `.ac4` 裸流，以及 MP4、M4A 和 MOV 文件中的 AC-4 音轨，无需安装 FFmpeg。
+
+- **AC-4 IMS** 始终输出两声道。选择任意扬声器布局可播放立体声，选择双耳模式可使用现有的 Rosella 耳机模型。若模型路径留空且未找到默认模型，组件会自动播放立体声。
+- **AC-4 A-JOC** 支持 Level 3 和 Level 4，可将音频对象渲染到 2.0 至 9.1.6 扬声器布局或 Rosella 双耳输出。播放开始后会在后台建立索引，缩短远距离跳转的等待时间。跳到尚未覆盖的位置仍可能需要等待。
+- **Dolby Dialnorm** 同样适用于两种 AC-4 音轨，默认关闭。开启后，解码器根据对白响度元数据将电平调整到 −31 dBFS 的目标值。手动增益独立生效。
+
+### 升级说明
+
+- 组件列表中的名称改为 **JOC + AC-4 Decoder**，设置页位于 **Preferences → Tools → JOC + AC-4 解码器**。升级保留原有设置和解码器优先级。
+- 每个容器仅支持一条 AC-4 音轨。若文件同时包含 E-AC-3，组件优先检查 E-AC-3。A-JOC 暂不支持分片 MP4。
+
 ## v1.2.0
 
 **支持播放 Blu-ray 模式下生成的 `.eb3` 文件。** 组件内置 [Dekophony 2.2.0](https://github.com/TheM14/Dekophony/tree/v2.2.0)，可直接播放带或不带时间码的 E-AC-3 JOC 音轨，无需转换文件或安装 FFmpeg。
