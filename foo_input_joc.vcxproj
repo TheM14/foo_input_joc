@@ -113,6 +113,7 @@
 
   <ItemGroup>
     <ClInclude Include="src\ac4_input.h" />
+    <ClInclude Include="src\ajoc_input.h" />
     <ClInclude Include="src\container_scan.h" />
     <ClInclude Include="src\eac3_input.h" />
     <ClInclude Include="src\eac3_scan.h" />

@@ -115,6 +115,102 @@ void compare(const fs::path& file, const fs::path& model, double gain_db = 0, bo
               << " pairs, " << checked << " seeks, exact float32\n";
 }
 
+#ifdef JOC_WITH_AC4_AJOC
+// Accept an external A-JOC fixture. Keep only a short prefix even for a full album track.
+void compare_ajoc(const fs::path& file, const fs::path& model) {
+    using namespace joc_decode;
+    Ac4Input input;
+    std::string error;
+    require(input.probe(utf8(file), &error), error);
+    require(input.is_ajoc() && input.sample_count(), "not an A-JOC presentation");
+    auto require_no_worker = [&] {
+        const auto progress = input.index_progress();
+        require(!progress.building && !progress.complete && !progress.error,
+                "unexpected A-JOC background scan");
+    };
+    require_no_worker();
+    Settings settings;
+    settings.output = model.empty() ? Output::kSpeaker : Output::kBinaural;
+    settings.speaker_layout = "7.1.4";
+    settings.hrtf_file = utf8(model);
+    const auto frames = static_cast<std::size_t>(
+        (std::min<std::uint64_t>)(input.sample_count(), 8 * ac4ims::sample_rate));
+    const unsigned ch = model.empty() ? 12 : 2;
+    std::vector<float> linear(ch * frames), block(ch * 777);
+    for (bool enabled : {false, true}) {
+        settings.dialnorm = enabled;
+        settings.gain_db = enabled ? -6.0 : 0.0;
+        require(input.start(settings, &error), error);
+        require(input.channels() == ch && input.binaural() == !model.empty(), "wrong A-JOC output");
+        for (std::size_t pos = 0; pos < frames;) {
+            const auto got = input.read(std::span(linear).subspan(ch * pos), &error);
+            require(got && pos + got <= frames && error.empty(), "short A-JOC output");
+            pos += got;
+        }
+        if (frames == input.sample_count())
+            require(!input.read(block, &error) && error.empty(), "expected A-JOC EOF");
+        require_no_worker();
+        require(input.start(settings, &error, true), error);
+        require_no_worker();
+        require(!input.read(block, &error, [] { return false; }) && error.empty(),
+                "cancelled first read delivered audio");
+        require_no_worker();
+        auto verify = [&](std::size_t pos, std::size_t count) {
+            const auto end = (std::min)(frames, pos + count);
+            while (pos < end) {
+                auto window = std::span(block).first((std::min)(block.size(), ch * (end - pos)));
+                const auto got = input.read(window, &error);
+                require(got && pos + got <= end && error.empty(), "missing A-JOC seek output");
+                // Restarted filters may differ slightly from continuous playback.
+                for (std::size_t i = 0; i < ch * got; ++i) {
+                    const auto diff = std::abs(linear[ch * pos + i] - block[i]);
+                    if (!std::isfinite(diff) || diff > 2e-6f)
+                        throw std::runtime_error("A-JOC seek differs at sample " +
+                                                 std::to_string(pos + i / ch));
+                }
+                pos += got;
+            }
+        };
+        verify(0, 1);
+        const auto index = input.index_progress();
+        require(!index.error && (index.building || index.complete) &&
+                    index.indexed_samples <= input.sample_count(),
+                "missing A-JOC background index after first PCM");
+        if (frames >= 8 * ac4ims::sample_rate) {
+            constexpr auto target = 6 * ac4ims::sample_rate + 137;
+            auto cancel_seek = [&] {
+                int polls = 0;
+                require(!input.read(block, &error, [&] { return ++polls < 4; }) &&
+                            error.empty() && polls == 4, "A-JOC seek ignored cancellation");
+            };
+            require(input.seek(target / 48000., &error), error);
+            cancel_seek();
+            cancel_seek();
+            // A cancelled decoder seek keeps the original rendered block usable.
+            require(input.seek(1 / 48000., &error), error);
+            verify(1, 37);
+            require(input.seek(2.0, &error) && input.seek(target / 48000., &error), error);
+            cancel_seek();
+            verify(target, ac4ims::sample_rate);
+        }
+        for (auto pos : {frames / 2, frames / 5, frames - 1, std::size_t{0}}) {
+            require(input.seek(pos / 48000., &error), error);
+            require(!input.read(block, &error, [] { return false; }) && error.empty(),
+                    "A-JOC read ignored cancellation");
+            verify(pos, 4097);
+        }
+        require(input.seek(input.duration(), &error), error);
+        require(!input.read(block, &error) && error.empty(), "A-JOC seek past EOF");
+        require(input.seek(0, &error), error);
+        verify(0, 777);
+        require(input.start(settings, &error), error);
+        require(!input.index_progress().building, "scan continued in offline session");
+        verify(0, 777);
+    }
+    std::cout << "A-JOC " << ch << " channels, " << frames << " frames checked\n";
+}
+#endif
+
 void synthetic(const fs::path& dir) {
     const auto phones = dir / "synthetic.personalized_headphone";
     const auto raw = dir / "synthetic.ac4";
@@ -164,6 +260,13 @@ void synthetic(const fs::path& dir) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) try {
+#ifdef JOC_WITH_AC4_AJOC
+    if ((argc == 3 || argc == 4) && std::wstring_view(argv[1]) == L"--ajoc") {
+        compare_ajoc(argv[2], {});
+        if (argc == 4) compare_ajoc(argv[2], argv[3]);
+        return 0;
+    }
+#endif
     if (argc == 2 && fs::is_directory(argv[1])) {
         synthetic(argv[1]);
     } else {

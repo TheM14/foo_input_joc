@@ -1,4 +1,8 @@
 // Link and exercise the public playback interface without an SDK, media or HRTF.
+#include <ac4ims/decoder.h>
+#ifdef JOC_WITH_AC4_AJOC
+#include <dekophony/ac4_ajoc_decoder.h>
+#endif
 #include "dekophony_stream.h"
 #include "dekophony_eac3.h"
 #include "dekophony/eac3_demux.h"
@@ -39,6 +43,17 @@ void check_interfaces() {
             dekophony_multichannel_pcm_abi_version() == DEKOPHONY_MULTICHANNEL_PCM_ABI_VERSION &&
             dekophony_equal_power_abi_version() == DEKOPHONY_EQUAL_POWER_ABI_VERSION &&
             dekophony_rosella_abi_version() == DEKOPHONY_ROSELLA_ABI_VERSION, "module ABI");
+
+    ac4ims::Decoder ims;
+    require(ims.delay_samples() >= 0, "IMS decoder delay");
+#ifdef JOC_WITH_AC4_AJOC
+    dekophony::ac4::Decoder ajoc;
+    require(ajoc.open_stream().ok(), "A-JOC packet decoder");
+    require(!ajoc.start_background_index().ok() && !ajoc.sample_count() &&
+            ajoc.index_progress().state == dekophony::ac4::IndexState::Idle,
+            "A-JOC indexing requires a file");
+    ajoc.cancel_background_index();
+#endif
 
     // A synthetic syncframe header tests the reader independently of the JOC parser.
     const std::uint8_t frame[128] = {0x0b, 0x77, 0, 63, 0x34, 0x80};

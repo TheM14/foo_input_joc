@@ -35,6 +35,15 @@ foreach(module IN LISTS playback_modules)
     add_subdirectory("${dekophony}/module/${module}" "modules/${module}" EXCLUDE_FROM_ALL)
 endforeach()
 
+if(JOC_AC4AJOC_SOURCE_DIR)
+    set(ajoc_module "${JOC_AC4AJOC_SOURCE_DIR}/module/ac4_ajoc_decoder")
+    add_subdirectory("${ajoc_module}" modules/ac4_ajoc_decoder EXCLUDE_FROM_ALL)
+    list(APPEND playback_modules ac4_ajoc_decoder)
+    message(STATUS "AC-4 A-JOC enabled: ${ajoc_module}")
+else()
+    message(STATUS "AC-4 A-JOC disabled (set JOC_AC4AJOC_SOURCE_DIR to enable)")
+endif()
+
 add_library(dekophony_stream_static STATIC
     "${dekophony}/core/api/dekophony_api.cpp"
     "${dekophony}/core/api/dekophony_stream_api.cpp"
@@ -66,6 +75,12 @@ target_include_directories(dekophony_stream_static
     PRIVATE "${dekophony}/core" "${dekophony}/module/emdf/include")
 # joc_rebuilder already embeds the EMDF/OAMD and syncframe reader objects.
 target_link_libraries(dekophony_stream_static PRIVATE ${playback_modules} Threads::Threads)
+
+if(JOC_AC4AJOC_SOURCE_DIR)
+    target_sources(dekophony_stream_static PRIVATE "${PROJECT_SOURCE_DIR}/src/ajoc_input.cpp")
+    target_compile_definitions(dekophony_stream_static PUBLIC JOC_WITH_AC4_AJOC)
+    set(ajoc_define "JOC_WITH_AC4_AJOC;")
+endif()
 
 if(MSVC)
     # A static target's link dependencies are not packed into its .lib.

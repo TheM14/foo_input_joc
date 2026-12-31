@@ -8,6 +8,8 @@ namespace joc_decode {
 
 bool Ac4Input::probe(const std::string& path, std::string* error) {
     error->clear();
+    path_.clear();
+    ajoc_.reset();
     decoder_.reset();
     profile_.clear();
     target_level_ = 0;
@@ -23,8 +25,18 @@ bool Ac4Input::probe(const std::string& path, std::string* error) {
         return true;
     } catch (const std::exception& e) {
         *error = e.what();
-        return false;
     }
+#ifdef JOC_WITH_AC4_AJOC
+    if (path_.empty()) return false;
+    try {
+        ajoc_ = AjocInput::open(joc_path::to_utf8(path_.wstring()));
+        error->clear();
+        return true;
+    } catch (const std::exception& e) {
+        *error += std::string("; A-JOC: ") + e.what();
+    }
+#endif
+    return false;
 }
 
 std::string Ac4Input::profile_for(const Settings& settings) {
@@ -38,12 +50,17 @@ std::string Ac4Input::profile_for(const Settings& settings) {
     return attrs == INVALID_FILE_ATTRIBUTES ? std::string{} : path;
 }
 
-bool Ac4Input::start(const Settings& settings, std::string* error) {
+bool Ac4Input::start(const Settings& settings, std::string* error, bool playback) {
     error->clear();
     try {
-        if (!decoder_) throw std::runtime_error("AC-4 input is not open");
+        if (!is_open()) throw std::runtime_error("AC-4 input is not open");
         const auto profile = profile_for(settings);
         const int target_level = settings.dialnorm ? -31 : 0;
+        if (ajoc_) {
+            ajoc_->start(settings, profile, target_level, playback);
+            profile_ = profile;
+            return true;
+        }
         // The probe and seek checkpoints retain the decoder's original gain.
         if (profile != profile_ || target_level != target_level_) {
             ac4ims::FileOptions options;
@@ -70,10 +87,11 @@ bool Ac4Input::start(const Settings& settings, std::string* error) {
 bool Ac4Input::seek(double seconds, std::string* error) {
     error->clear();
     try {
-        if (!decoder_ || !std::isfinite(seconds)) throw std::runtime_error("invalid AC-4 seek");
+        if (!is_open() || !std::isfinite(seconds)) throw std::runtime_error("invalid AC-4 seek");
         const auto sample = seconds <= 0 ? 0 : seconds >= duration() ? sample_count()
             : static_cast<std::uint64_t>(std::llround(seconds * ac4ims::sample_rate));
-        decoder_->seek(sample);
+        if (ajoc_) ajoc_->seek(sample);
+        else decoder_->seek(sample);
         return true;
     } catch (const std::exception& e) {
         *error = e.what();
@@ -84,6 +102,7 @@ bool Ac4Input::seek(double seconds, std::string* error) {
 std::size_t Ac4Input::read(std::span<float> output, std::string* error, const AbortCheck& check) {
     error->clear();
     try {
+        if (ajoc_) return ajoc_->read(output, check);
         if (!decoder_ || output.size() < 2 * ac4ims::frame_size)
             throw std::runtime_error("invalid AC-4 input or output buffer");
         const auto target = decoder_->position();

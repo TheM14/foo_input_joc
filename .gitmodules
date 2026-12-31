@@ -4,3 +4,6 @@
 [submodule "third_party/ac4-ims-deko"]
 	path = third_party/ac4-ims-deko
 	url = https://github.com/TheM14/AC-4-IMS-Deko
+[submodule "third_party/dekophony-ac4-decoder"]
+	path = third_party/dekophony-ac4-decoder
+	url = https://github.com/TheM14/Dekophony-AC-4-Decoder

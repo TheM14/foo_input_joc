@@ -52,6 +52,19 @@ function(joc_add_ac4ims)
 endfunction()
 joc_add_ac4ims()
 
+# The A-JOC release is a standalone module. Share our existing Dekophony
+# targets instead of linking a second set of renderers or the export CLI.
+set(ajoc_default "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dekophony-ac4-decoder")
+set(JOC_AC4AJOC_SOURCE_DIR "${ajoc_default}" CACHE PATH "A-JOC decoder source tree (empty disables A-JOC)")
+if(JOC_AC4AJOC_SOURCE_DIR STREQUAL ajoc_default)
+    if(NOT EXISTS "${ajoc_default}/module/ac4_ajoc_decoder/CMakeLists.txt")
+        message(FATAL_ERROR "Run git submodule update --init -- third_party/dekophony-ac4-decoder")
+    endif()
+    joc_check_submodule(third_party/dekophony-ac4-decoder)
+elseif(JOC_AC4AJOC_SOURCE_DIR)
+    message(STATUS "Using local A-JOC sources at ${JOC_AC4AJOC_SOURCE_DIR}")
+endif()
+
 include(cmake/DekophonyPlayback.cmake)
 add_custom_target(joc_playback DEPENDS dekophony_stream_static ac4ims)
 
@@ -59,6 +72,9 @@ enable_testing()
 add_executable(playback_link_test tests/playback_link_test.cpp)
 dekophony_native_settings(playback_link_test)
 target_link_libraries(playback_link_test PRIVATE dekophony_stream_static ac4ims)
+if(JOC_AC4AJOC_SOURCE_DIR)
+    target_link_libraries(playback_link_test PRIVATE ac4_ajoc_decoder)
+endif()
 add_test(NAME playback_link_test COMMAND playback_link_test)
 
 option(JOC_COMPONENT_TESTS "Build the Windows component test tools" OFF)

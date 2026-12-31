@@ -17,8 +17,15 @@
 // must not drift apart.
 #define JOC_VERSION "1.2.0"
 
+#ifdef JOC_WITH_AC4_AJOC
+#define JOC_AC4_FORMATS ", AC-4 IMS and AC-4 A-JOC"
+#else
+#define JOC_AC4_FORMATS " and AC-4 IMS"
+#endif
+
 DECLARE_COMPONENT_VERSION("JOC + AC-4 Decoder", JOC_VERSION,
-                          "Plays E-AC-3 JOC and AC-4 IMS.");
+                          "Plays E-AC-3 JOC" JOC_AC4_FORMATS ". "
+                          "Supports binaural rendering and speaker layouts up to 9.1.6.");
 
 // Refuses to run when the file has been renamed; the troubleshooter relies on it.
 VALIDATE_COMPONENT_FILENAME("foo_input_joc.dll");

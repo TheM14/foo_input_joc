@@ -1,4 +1,4 @@
-// The foobar2000 input component: E-AC-3 JOC and AC-4 IMS files.
+// The foobar2000 input component: E-AC-3 JOC and AC-4 files.
 //
 // One deliberate behaviour dominates this file: open() decides from the bitstream
 // whether the file is supported, and throws exception_io_unsupported_format when
@@ -39,7 +39,7 @@ constexpr unsigned kSampleRate = 48000;
 static_assert(kSampleRate == ac4ims::sample_rate && kRunFrames >= ac4ims::frame_size);
 
 // Formats the PCM takeover owns.  Containers are deliberately absent: MP4/M4A
-// may carry a JOC or IMS track, so those still go through the native probe first.
+// may carry a JOC or AC-4 track, so those still go through the native probe first.
 bool is_pcm_takeover_extension(const char* extension) {
     static const char* const kExtensions[] = {
         // Dekophony maps decoded PCM in 2.0/5.1/7.1.  TrueHD/MLP is
@@ -388,7 +388,8 @@ public:
             throw exception_io_unsupported_format();
         }
         m_length = m_ac4.duration();
-        joc_log::line("decoder: claiming %s as AC-4 IMS (%.6f s)", m_path.c_str(), m_length);
+        joc_log::line("decoder: claiming %s as AC-4 %s (%.6f s)", m_path.c_str(),
+                      m_ac4.is_ajoc() ? "A-JOC" : "IMS", m_length);
         g_claimed.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -472,7 +473,8 @@ public:
         }
 
         const bool container = (m_input_kind == joc_decode::InputKind::kContainer);
-        const bool ims = m_ac4.is_open();
+        const bool ac4 = m_ac4.is_open();
+        const bool ims = ac4 && !m_ac4.is_ajoc();
         const auto& probe = m_probe;
         const joc_decode::Settings settings = joc_settings::current();
 
@@ -480,12 +482,12 @@ public:
         // not directly addressable in the file.
         double duration = probe.duration_seconds;
         if (container && m_container.duration_seconds > 0.0) duration = m_container.duration_seconds;
-        // The IMS decoder knows the precise presentation after MP4 edits.
-        if (ims) duration = m_ac4.duration();
+        // Both AC-4 backends report the selected presentation after MP4 edits.
+        if (ac4) duration = m_ac4.duration();
 
         unsigned channels = 2;
         std::string render;
-        const auto profile = ims ? joc_decode::Ac4Input::profile_for(settings) : settings.hrtf_file;
+        const auto profile = ac4 ? joc_decode::Ac4Input::profile_for(settings) : settings.hrtf_file;
         if (ims) {
             render = profile.empty() ? "IMS stereo" : "IMS binaural";
         } else if (settings.output == joc_decode::Output::kBinaural) {
@@ -501,8 +503,9 @@ public:
         // is the one thing about the output that a listener cannot hear.
         if (settings.force_int24) render += ", 24-bit delivery";
 
-        info.info_set("codec", ims ? "AC-4 IMS" : "E-AC-3 JOC");
-        info.info_set("codec_long", ims ? "AC-4 Immersive Stereo" : "E-AC-3 JOC");
+        info.info_set("codec", ims ? "AC-4 IMS" : ac4 ? "AC-4 A-JOC" : "E-AC-3 JOC");
+        info.info_set("codec_long", ims ? "AC-4 Immersive Stereo" :
+                      ac4 ? "AC-4 Advanced Joint Object Coding" : "E-AC-3 JOC");
         info.info_set("encoding", "lossy");
         info.info_set_int("samplerate", kSampleRate);
         // Properties declares the channel count but no channel map: the delivered
@@ -520,7 +523,7 @@ public:
         m_length = duration;
         // The renderer keeps its room tail, but the stream this component hands over
         // ends where the file ends: the tail is rendering, not playback time.
-        if (!ims) m_engine.set_length(duration);
+        if (!ac4) m_engine.set_length(duration);
         if (duration > 0.0) {
             const t_filesize bytes = probe.timecoded ? probe.audio_bytes
                                     : m_file.is_valid() ? m_file->get_size(abort) : filesize_invalid;
@@ -533,8 +536,9 @@ public:
         // formatting, which is how a user can tell a JOC file from a plain one.
         info.info_set("joc_render", render.c_str());
         info.info_set("joc_hrtf", profile.empty() ? "(未设置)" : file_name_of(profile).c_str());
-        if (ims) {
-            info.info_set_int("ims_samples", static_cast<t_int64>(m_ac4.sample_count()));
+        if (ac4) {
+            info.info_set_int(ims ? "ims_samples" : "ajoc_samples",
+                              static_cast<t_int64>(m_ac4.sample_count()));
         } else {
             auto frames = probe.frames;
             if (!frames && duration > 0.0)
@@ -542,7 +546,8 @@ public:
             info.info_set_int("joc_frames", static_cast<t_int64>(frames));
         }
         info.info_set("joc_scan", container ? m_container.detail.c_str()
-                                  : ims ? "AC-4 IMS sync frames" : probe.detail.c_str());
+                                  : ims ? "AC-4 IMS sync frames"
+                                  : ac4 ? "AC-4 A-JOC sync frames" : probe.detail.c_str());
         if (probe.timecoded) {
             info.info_set("joc_container", "Blu-ray EB3");
         } else if (container) {
@@ -620,7 +625,7 @@ public:
 
         std::string error;
         const bool started = m_ac4.is_open()
-            ? m_ac4.start(m_settings, &error)
+            ? m_ac4.start(m_settings, &error, (flags & input_flag_playback) != 0)
             : m_engine.start(m_native_path.get_ptr(), m_settings, &error,
                              [&abort] { return !abort.is_aborting(); });
         abort.check();
@@ -645,18 +650,20 @@ public:
             throw exception_io_data(message.c_str());
         }
         if (m_ac4.is_open()) {
-            joc_log::line("decoder: AC-4 IMS flags=0x%X output=%s gain=%.2f dB target_level=%d", flags,
-                          m_ac4.binaural() ? "binaural" : "stereo", m_settings.gain_db,
-                          m_settings.dialnorm ? -31 : 0);
+            joc_log::line("decoder: AC-4 %s flags=0x%X output=%s gain=%.2f dB target_level=%d",
+                          m_ac4.is_ajoc() ? "A-JOC" : "IMS", flags,
+                          m_ac4.binaural() ? "binaural" :
+                          m_ac4.is_ajoc() ? m_settings.speaker_layout.c_str() : "stereo",
+                          m_settings.gain_db, m_settings.dialnorm ? -31 : 0);
         }
-        m_channels = m_ac4.is_open() ? 2 : m_engine.channels();
+        m_channels = m_ac4.is_open() ? m_ac4.channels() : m_engine.channels();
         if (m_channels == 0) m_channels = 2;
         // Only the map the component can describe is declared; see channel_map_for().
         m_channel_config = channel_map_for(m_channels);
         // The swap is a delivery-time reorder of the renderer's own channels, so it
         // only applies when the layout the core rendered is the one being delivered.
         m_swap_channels = joc_decode::SideRearChannels();
-        if (!m_ac4.is_open() && m_settings.swap_side_rear &&
+        if ((!m_ac4.is_open() || m_ac4.is_ajoc()) && m_settings.swap_side_rear &&
             m_settings.output == joc_decode::Output::kSpeaker &&
             joc_decode::speaker_channels(m_settings.speaker_layout) == m_channels) {
             m_swap_channels = joc_decode::side_rear_channels(m_settings.speaker_layout);
@@ -673,7 +680,7 @@ public:
         joc_log::line("decoder: engine ready, %u output channel(s), mask=%s, up to %u frames per "
                       "read, delivery=%s",
                       m_channels, mask_text(m_channel_config).c_str(),
-                      static_cast<unsigned>(m_ac4.is_open() ? ac4ims::frame_size : kRunFrames),
+                      static_cast<unsigned>(m_ac4.is_open() && !m_ac4.is_ajoc() ? ac4ims::frame_size : kRunFrames),
                       m_settings.force_int24 ? "int24" : "float32");
     }
 
@@ -813,7 +820,14 @@ public:
         m_frames_delivered = 0;
         m_reported = false;
         m_delivery_mismatches = 0;
-        joc_log::line("decoder: seek to %.6f s, the next read starts at the target", seconds);
+        if (m_ac4.is_ajoc()) {
+            const auto index = m_ac4.index_progress();
+            joc_log::line("decoder: A-JOC seek to %.6f s, indexed_samples=%llu building=%d complete=%d error=%d",
+                          seconds, static_cast<unsigned long long>(index.indexed_samples),
+                          index.building, index.complete, index.error);
+        } else {
+            joc_log::line("decoder: seek to %.6f s, the next read starts at the target", seconds);
+        }
     }
 
     bool decode_can_seek() { return true; }
@@ -944,4 +958,4 @@ static input_singletrack_factory_t<input_joc> g_input_joc_factory;
 }  // namespace
 
 DECLARE_FILE_TYPE_EX("eac3;ec3;eb3", "E-AC-3 JOC file", "E-AC-3 JOC files");
-DECLARE_FILE_TYPE_EX("ac4", "AC-4 IMS file", "AC-4 IMS files");
+DECLARE_FILE_TYPE_EX("ac4", "AC-4 file", "AC-4 files");

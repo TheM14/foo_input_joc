@@ -32,7 +32,8 @@ if (-not $cmake) {
 if (-not $cmake) { throw 'Install the Visual Studio C++ CMake tools or put CMake 3.21+ on PATH.' }
 
 & $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A $Platform `
-    '-UJOC_AC4IMS_SOURCE_DIR' "-DJOC_DEKOPHONY_SOURCE_DIR:PATH=$DekophonySource" '-DCMAKE_CONFIGURATION_TYPES=Release' `
+    '-UJOC_AC4IMS_SOURCE_DIR' '-UJOC_AC4AJOC_SOURCE_DIR' `
+    "-DJOC_DEKOPHONY_SOURCE_DIR:PATH=$DekophonySource" '-DCMAKE_CONFIGURATION_TYPES=Release' `
     "-DJOC_COMPONENT_TESTS:BOOL=$($ComponentTests.IsPresent)"
 if ($LASTEXITCODE) { throw "Playback configuration failed ($LASTEXITCODE)" }
 
