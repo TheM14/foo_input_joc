@@ -38,6 +38,8 @@ void compare(const fs::path& file, const fs::path& model, double gain_db = 0, bo
     settings.hrtf_file = model.empty() ? "ignored-in-speaker-mode" : utf8(model);
     settings.gain_db = gain_db;
     settings.dialnorm = dialnorm;
+    // IMS must still match its own decoder with the A-JOC override enabled.
+    settings.force_ajoc_binaural_mode = true;
     require(input.start(settings, &error), error);
     require(input.binaural() == !model.empty(), "wrong render mode");
 
@@ -137,9 +139,14 @@ void compare_ajoc(const fs::path& file, const fs::path& model) {
         (std::min<std::uint64_t>)(input.sample_count(), 8 * ac4ims::sample_rate));
     const unsigned ch = model.empty() ? 12 : 2;
     std::vector<float> linear(ch * frames), block(ch * 777);
-    for (bool enabled : {false, true}) {
-        settings.dialnorm = enabled;
-        settings.gain_db = enabled ? -6.0 : 0.0;
+    // Restart the same input with metadata, forced near, then metadata again.
+    struct Run { bool dialnorm, force_mode; };
+    for (auto run : {Run{false, false}, Run{false, true}, Run{true, false}}) {
+        if (model.empty() && run.force_mode) continue;
+        settings.dialnorm = run.dialnorm;
+        settings.gain_db = run.dialnorm ? -6.0 : 0.0;
+        settings.binaural_mode = run.force_mode ? 1 : 3;
+        settings.force_ajoc_binaural_mode = run.force_mode;
         require(input.start(settings, &error), error);
         require(input.channels() == ch && input.binaural() == !model.empty(), "wrong A-JOC output");
         for (std::size_t pos = 0; pos < frames;) {
@@ -150,6 +157,8 @@ void compare_ajoc(const fs::path& file, const fs::path& model) {
         if (frames == input.sample_count())
             require(!input.read(block, &error) && error.empty(), "expected A-JOC EOF");
         require_no_worker();
+        // A saved headphone preference must not affect speaker PCM.
+        if (model.empty()) settings.force_ajoc_binaural_mode = true;
         require(input.start(settings, &error, true), error);
         require_no_worker();
         require(!input.read(block, &error, [] { return false; }) && error.empty(),

@@ -25,6 +25,7 @@ struct Values {
     // Empty means "the default file in the default folder".
     std::string hrtf_file;
     unsigned binaural_mode = 3;       // DEKOPHONY_BINAURAL_NEAR/FAR/MID = 1/2/3
+    bool force_ajoc_binaural_mode = false;
     bool gain_enabled = true;
     double gain_db = 0.0;
     double tail_seconds = 5.0;
@@ -52,6 +53,7 @@ void write(const Values& values);
 // Stored values plus environment overrides, as the decoder should use them.
 joc_decode::Settings current();
 
+const char* binaural_mode_name(unsigned mode);
 std::string describe(const joc_decode::Settings& settings);
 std::string describe(const Values& values);
 

@@ -27,6 +27,7 @@ class ObjectInput final : public AjocInput {
     std::uint64_t length_, target_ = 0, block_start_ = 0;
     unsigned channels_ = 0;
     double gain_ = 1;
+    bool force_binaural_mode_ = false;
     bool drained_ = false;
     bool index_pending_ = false;
 
@@ -82,6 +83,13 @@ class ObjectInput final : public AjocInput {
             // Match the reference CLI's gain on reconstructed object PCM.
             if (gain_ != 1.0)
                 for (auto& x : frame_.pcm_planar) x = static_cast<float>(x * gain_);
+            // Rosella keeps the selected profile until an object sends a mode
+            // command. Filter only those commands, including any restored by seek.
+            if (force_binaural_mode_ && frame_.metadata) {
+                for (auto& object : frame_.metadata->objects)
+                    for (auto& block : object.blocks)
+                        block.render.binaural_mode.reset();
+            }
             check_status(phones_ ? phones_->render_view(frame_.view(), block_)
                                  : speakers_.render_view(frame_.view(), block_));
         }
@@ -124,6 +132,7 @@ public:
         }
         channels_ = 0;
         gain_ = std::pow(10.0, settings.gain_db / 20.0);
+        force_binaural_mode_ = settings.output == Output::kBinaural && settings.force_ajoc_binaural_mode;
         phones_.reset();
         if (settings.output == Output::kBinaural) {
             if (profile.empty()) throw std::runtime_error("choose a Rosella headphone model");

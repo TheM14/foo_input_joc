@@ -23,11 +23,13 @@ FONT 8, "Microsoft Sans Serif", 400, 0, 0x0
 BEGIN
     GROUPBOX        "输出", IDC_GROUP_OUTPUT, 7, 4, 316, 72
     CONTROL         "双耳（HRTF）", IDC_RADIO_BINAURAL, "Button",
-                    BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 16, 15, 92, 10
+                    BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 16, 15, 84, 10
     CONTROL         "扬声器布局", IDC_RADIO_SPEAKER, "Button",
                     BS_AUTORADIOBUTTON | WS_TABSTOP, 16, 28, 84, 10
     COMBOBOX        IDC_COMBO_LAYOUT, 104, 25, 110, 160,
                     CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL         "强制 A-JOC 使用所选双耳模式", IDC_CHECK_AJOC_FORCE_MODE, "Button",
+                    BS_AUTOCHECKBOX | WS_TABSTOP, 104, 15, 212, 10
     LTEXT           "双耳模式", IDC_LABEL_MODE, 16, 41, 66, 10
     COMBOBOX        IDC_COMBO_MODE, 86, 38, 92, 90,
                     CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP

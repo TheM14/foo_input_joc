@@ -24,6 +24,7 @@ constexpr GUID kGuidLayout = {0x7b62e5d1, 0x14a8, 0x4c07, {0x83, 0x2f, 0x6b, 0x9
 // Keep the existing path key when upgrading the renderer.
 constexpr GUID kGuidHrtfFile = {0x4e8a1f36, 0x2c95, 0x47d0, {0xb1, 0x68, 0x3e, 0xa2, 0x77, 0x09, 0xf5, 0x8c}};
 constexpr GUID kGuidBinauralMode = {0x1a57c9e4, 0x83b6, 0x42f1, {0x9c, 0x50, 0x24, 0xfd, 0x6a, 0x18, 0x73, 0x0e}};
+constexpr GUID kGuidForceAjocBinauralMode = {0xae543d7b, 0xd94a, 0x4bd8, {0xbc, 0x2d, 0x0f, 0x72, 0x86, 0x12, 0x6c, 0xd9}};
 constexpr GUID kGuidGainEnabled = {0x74b1e5c8, 0x2a39, 0x4d16, {0x8f, 0x62, 0x0d, 0x51, 0xb7, 0x3c, 0x9a, 0x28}};
 constexpr GUID kGuidGain = {0x6c04d8b2, 0xe75f, 0x4a39, {0x8d, 0x26, 0x51, 0xb3, 0xc8, 0x40, 0x9e, 0x27}};
 constexpr GUID kGuidTail = {0x38f1b6a7, 0x0d24, 0x4e88, {0xb7, 0x95, 0x2c, 0x61, 0x4f, 0xd2, 0x08, 0xa3}};
@@ -39,6 +40,7 @@ cfg_uint g_output(kGuidOutput, 0);
 cfg_string g_layout(kGuidLayout, "7.1");
 cfg_string g_hrtf_file(kGuidHrtfFile, "");
 cfg_uint g_binaural_mode(kGuidBinauralMode, 3);
+cfg_bool g_force_ajoc_binaural_mode(kGuidForceAjocBinauralMode, false);
 cfg_bool g_gain_enabled(kGuidGainEnabled, true);
 // milli-decibels, so the value stays an integer
 cfg_int g_gain_mdb(kGuidGain, 0);
@@ -125,6 +127,7 @@ Values read() {
     }
     values.hrtf_file = g_hrtf_file.get_ptr();
     values.binaural_mode = static_cast<unsigned>(g_binaural_mode);
+    values.force_ajoc_binaural_mode = static_cast<bool>(g_force_ajoc_binaural_mode);
     values.gain_enabled = static_cast<bool>(g_gain_enabled);
     values.gain_db = static_cast<double>(static_cast<long long>(g_gain_mdb)) / 1000.0;
     values.tail_seconds = static_cast<double>(static_cast<unsigned>(g_tail_ms)) / 1000.0;
@@ -157,6 +160,7 @@ void write(const Values& values) {
     g_layout = values.speaker_layout.c_str();
     g_hrtf_file = values.hrtf_file.c_str();
     g_binaural_mode = values.binaural_mode;
+    g_force_ajoc_binaural_mode = values.force_ajoc_binaural_mode;
     g_gain_enabled = values.gain_enabled;
     g_gain_mdb = static_cast<long long>(values.gain_db * 1000.0 + (values.gain_db >= 0 ? 0.5 : -0.5));
     g_tail_ms = static_cast<unsigned>(values.tail_seconds * 1000.0 + 0.5);
@@ -181,6 +185,8 @@ joc_decode::Settings current() {
     if (env_string("JOC_BINAURAL_MODE", &text)) {
         values.binaural_mode = (text == "near") ? 1u : (text == "far") ? 2u : 3u;
     }
+    if (env_string("JOC_FORCE_AJOC_BINAURAL_MODE", &text))
+        values.force_ajoc_binaural_mode = (text != "0");
     (void)env_double("JOC_GAIN_DB", &values.gain_db);
     if (env_string("JOC_GAIN_ENABLED", &text)) values.gain_enabled = (text != "0");
     (void)env_double("JOC_TAIL_SECONDS", &values.tail_seconds);
@@ -197,6 +203,7 @@ joc_decode::Settings current() {
     settings.speaker_layout = values.speaker_layout;
     settings.hrtf_file = values.hrtf_file;
     settings.binaural_mode = values.binaural_mode;
+    settings.force_ajoc_binaural_mode = values.force_ajoc_binaural_mode;
     // The switch is explicit rather than implied by the value: binaural rendering
     // can exceed full scale on material that does not clip in the core mix, so
     // attenuation has to be visible and switchable.
@@ -210,6 +217,14 @@ joc_decode::Settings current() {
     settings.native_threads = values.native_threads;
     settings.ffmpeg_path = values.ffmpeg_path.empty() ? "ffmpeg" : values.ffmpeg_path;
     return settings;
+}
+
+const char* binaural_mode_name(unsigned mode) {
+    switch (mode) {
+        case 1: return "near";
+        case 2: return "far";
+        default: return "mid";
+    }
 }
 
 std::string describe(const joc_decode::Settings& settings) {
@@ -246,6 +261,7 @@ std::string describe(const Values& values) {
                   values.tail_seconds, values.object_delay_samples, values.native_threads,
                   values.take_over_pcm ? "on" : "off", values.ffmpeg_path.c_str());
     append_to(text, values.force_int24 ? " int24=forced" : "");
+    append_to(text, values.force_ajoc_binaural_mode ? " ajoc_mode=forced" : "");
     append_to(text, values.swap_side_rear ? " swap=side/rear" : "");
     append_to(text, values.language == joc_lang::Language::kSystem
                         ? " language=system"

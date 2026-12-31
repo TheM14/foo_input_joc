@@ -117,6 +117,7 @@ const Binding kBindings[] = {
     {IDC_GROUP_OUTPUT, joc_lang::Text::kGroupOutput},
     {IDC_RADIO_BINAURAL, joc_lang::Text::kRadioBinaural},
     {IDC_RADIO_SPEAKER, joc_lang::Text::kRadioSpeaker},
+    {IDC_CHECK_AJOC_FORCE_MODE, joc_lang::Text::kCheckAjocForceMode},
     {IDC_LABEL_MODE, joc_lang::Text::kLabelMode},
     {IDC_LABEL_TAIL, joc_lang::Text::kLabelTail},
     {IDC_CHECK_INT24, joc_lang::Text::kCheckInt24},
@@ -340,6 +341,12 @@ int main(int argc, char** argv) {
 
         // Status lines the page writes at run time.
         const HWND output_status = GetDlgItem(dialog, IDC_LABEL_OUTPUT_STATUS);
+        for (auto mode : {"near", "mid", "far"}) {
+            check_line(measurer, output_status, language,
+                       format(joc_lang::get(resolved, joc_lang::Text::kAjocMetadataStatus), mode));
+            check_line(measurer, output_status, language,
+                       format(joc_lang::get(resolved, joc_lang::Text::kAjocForcedStatus), mode));
+        }
         for (std::size_t i = 0; i < layout_count; ++i) {
             check_line(measurer, output_status, language,
                        format(joc_lang::get(resolved, joc_lang::Text::kSpeakerStatus),

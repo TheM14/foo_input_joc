@@ -74,12 +74,10 @@ const char* output_name(const joc_decode::Settings& settings) {
     return (settings.output == joc_decode::Output::kBinaural) ? "binaural (HRTF)" : "speaker";
 }
 
-const char* binaural_mode_name(std::uint32_t mode) {
-    switch (mode) {
-        case 1: return "near";
-        case 2: return "far";
-        default: return "mid";
-    }
+std::string binaural_render_name(const joc_decode::Settings& settings, bool ajoc) {
+    std::string name = "binaural (";
+    if (ajoc) name += settings.force_ajoc_binaural_mode ? "forced " : "metadata, fallback ";
+    return name + joc_settings::binaural_mode_name(settings.binaural_mode) + ")";
 }
 
 std::string file_name_of(const std::string& path) {
@@ -492,7 +490,7 @@ public:
             render = profile.empty() ? "IMS stereo" : "IMS binaural";
         } else if (settings.output == joc_decode::Output::kBinaural) {
             channels = 2;
-            render = std::string("binaural (") + binaural_mode_name(settings.binaural_mode) + ")";
+            render = binaural_render_name(settings, ac4);
         } else {
             const unsigned layout_channels = joc_decode::speaker_channels(settings.speaker_layout);
             channels = layout_channels != 0 ? layout_channels : 6;
@@ -650,10 +648,11 @@ public:
             throw exception_io_data(message.c_str());
         }
         if (m_ac4.is_open()) {
+            const std::string output = m_ac4.is_ajoc()
+                ? (m_ac4.binaural() ? binaural_render_name(m_settings, true) : m_settings.speaker_layout)
+                : (m_ac4.binaural() ? "binaural" : "stereo");
             joc_log::line("decoder: AC-4 %s flags=0x%X output=%s gain=%.2f dB target_level=%d",
-                          m_ac4.is_ajoc() ? "A-JOC" : "IMS", flags,
-                          m_ac4.binaural() ? "binaural" :
-                          m_ac4.is_ajoc() ? m_settings.speaker_layout.c_str() : "stereo",
+                          m_ac4.is_ajoc() ? "A-JOC" : "IMS", flags, output.c_str(),
                           m_settings.gain_db, m_settings.dialnorm ? -31 : 0);
         }
         m_channels = m_ac4.is_open() ? m_ac4.channels() : m_engine.channels();

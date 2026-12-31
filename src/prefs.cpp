@@ -286,7 +286,7 @@ private:
                 }
                 if (id == IDC_CHECK_GAIN || id == IDC_CHECK_INT24 ||
                     id == IDC_CHECK_SWAP_SIDE_REAR || id == IDC_CHECK_PCM ||
-                    id == IDC_CHECK_DIALNORM) {
+                    id == IDC_CHECK_DIALNORM || id == IDC_CHECK_AJOC_FORCE_MODE) {
                     update_status();
                     notify();
                     return TRUE;
@@ -366,6 +366,7 @@ private:
         label(IDC_GROUP_OUTPUT, joc_lang::Text::kGroupOutput);
         label(IDC_RADIO_BINAURAL, joc_lang::Text::kRadioBinaural);
         label(IDC_RADIO_SPEAKER, joc_lang::Text::kRadioSpeaker);
+        label(IDC_CHECK_AJOC_FORCE_MODE, joc_lang::Text::kCheckAjocForceMode);
         label(IDC_LABEL_MODE, joc_lang::Text::kLabelMode);
         label(IDC_LABEL_TAIL, joc_lang::Text::kLabelTail);
         label(IDC_CHECK_INT24, joc_lang::Text::kCheckInt24);
@@ -407,6 +408,8 @@ private:
 
         SendMessageW(GetDlgItem(m_hwnd, IDC_CHECK_GAIN), BM_SETCHECK,
                      values.gain_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+        SendMessageW(GetDlgItem(m_hwnd, IDC_CHECK_AJOC_FORCE_MODE), BM_SETCHECK,
+                     values.force_ajoc_binaural_mode ? BST_CHECKED : BST_UNCHECKED, 0);
         SendMessageW(GetDlgItem(m_hwnd, IDC_CHECK_DIALNORM), BM_SETCHECK,
                      values.dialnorm ? BST_CHECKED : BST_UNCHECKED, 0);
         SendMessageW(GetDlgItem(m_hwnd, IDC_CHECK_INT24), BM_SETCHECK,
@@ -456,6 +459,8 @@ private:
         const int mode_sel =
             static_cast<int>(SendDlgItemMessageW(m_hwnd, IDC_COMBO_MODE, CB_GETCURSEL, 0, 0));
         values.binaural_mode = mode_value(mode_sel < 0 ? 1u : static_cast<unsigned>(mode_sel));
+        values.force_ajoc_binaural_mode =
+            IsDlgButtonChecked(m_hwnd, IDC_CHECK_AJOC_FORCE_MODE) == BST_CHECKED;
 
         values.hrtf_file = get_text(GetDlgItem(m_hwnd, IDC_EDIT_HRTF));
         values.ffmpeg_path = get_text(GetDlgItem(m_hwnd, IDC_EDIT_FFMPEG));
@@ -488,14 +493,14 @@ private:
         const joc_lang::Language language = joc_lang::resolve(selected_language());
         const joc_settings::Values values = read_controls();
 
-        std::string output_status;
-        if (values.output != 0) {
-            char text[192] = {};
-            std::snprintf(text, sizeof(text),
-                          joc_lang::get(language, joc_lang::Text::kSpeakerStatus),
-                          values.speaker_layout.c_str());
-            output_status = text;
-        }
+        const bool speaker = values.output != 0;
+        const auto status = speaker ? joc_lang::Text::kSpeakerStatus
+            : values.force_ajoc_binaural_mode ? joc_lang::Text::kAjocForcedStatus
+                                             : joc_lang::Text::kAjocMetadataStatus;
+        char output_status[192] = {};
+        std::snprintf(output_status, sizeof(output_status), joc_lang::get(language, status),
+                      speaker ? values.speaker_layout.c_str()
+                              : joc_settings::binaural_mode_name(values.binaural_mode));
         set_text(GetDlgItem(m_hwnd, IDC_LABEL_OUTPUT_STATUS), output_status);
 
         joc_decode::Settings effective = joc_settings::current();
@@ -532,6 +537,7 @@ private:
         if (now.speaker_layout != m_initial.speaker_layout) return true;
         if (now.hrtf_file != m_initial.hrtf_file) return true;
         if (now.binaural_mode != m_initial.binaural_mode) return true;
+        if (now.force_ajoc_binaural_mode != m_initial.force_ajoc_binaural_mode) return true;
         if (now.gain_enabled != m_initial.gain_enabled) return true;
         if (now.dialnorm != m_initial.dialnorm) return true;
         if (now.force_int24 != m_initial.force_int24) return true;

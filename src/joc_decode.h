@@ -52,6 +52,7 @@ struct Settings {
     // Empty means the default file in the default folder, see resolve_hrtf_file().
     std::string hrtf_file;
     std::uint32_t binaural_mode = 3;  // DEKOPHONY_BINAURAL_MID
+    bool force_ajoc_binaural_mode = false;
     double gain_db = 0.0;
     double tail_seconds = 5.0;
     // Duration of the file, in seconds.  The renderer ends a binaural stream with a

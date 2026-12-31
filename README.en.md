@@ -72,7 +72,8 @@ Open **Preferences → Tools → JOC + AC-4 decoder**. Apply changes and reopen 
 |---|---|---|
 | Output / Speaker layout | Binaural, 7.1 preselected | Render JOC and A-JOC for headphones or for the [selected speakers](#speaker-layouts-and-channel-order). |
 | HRTF file | Blank | Choose a Rosella model or leave blank to use the [default path](#installation-and-first-playback). |
-| Binaural mode | `mid` | Choose the listening distance in the model. Use `near` for closer sources or `far` for more distant ones. |
+| Binaural mode | `mid` | Choose the listening distance in the model. Use `near` for closer sources or `far` for more distant ones. By default, each A-JOC object uses this setting until the track specifies a mode for it, then follows changes in the track. |
+| Force selected binaural mode for A-JOC | Off | Applies only to A-JOC binaural output. All objects use the selected mode, including those marked `Off`. Object positions, motion and gain still follow the track. |
 | Room tail (s) | 5 | Controls the room response after the input ends. Entering 0 still selects the five-second default. A known duration limits the actual output length. |
 | Apply gain | On, 0 dB | Adjust rendering gain. Use a negative value to leave headroom for peaks. Turning this off applies 0 dB. |
 | Dolby Dialnorm loudness | Off | Use dialogue normalization metadata to adjust JOC base audio (5.1, 7.1, 5.1.2), IMS and A-JOC to a target of −31 dBFS. |
