@@ -20,7 +20,7 @@ struct Entry {
 };
 
 constexpr Entry kTexts[] = {
-    {Text::kPageName, "JOC 解码器", "JOC decoder"},
+    {Text::kPageName, "JOC + AC-4 解码器", "JOC + AC-4 decoder"},
     {Text::kGroupOutput, "输出", "Output"},
     {Text::kRadioBinaural, "双耳（HRTF）", "Binaural (HRTF)"},
     {Text::kRadioSpeaker, "扬声器布局", "Speaker layout"},
@@ -37,9 +37,8 @@ constexpr Entry kTexts[] = {
     {Text::kLabelHrtfFile, "HRTF 文件", "HRTF file"},
     {Text::kButtonBrowse, "浏览…", "Browse…"},
     {Text::kHrtfHint,
-     "留空时读组件目录下 HRTF\\binaural.personalized_headphone（Rosella 模型）。",
-     "Empty means HRTF\\binaural.personalized_headphone (Rosella model) next to "
-     "the component."},
+     "留空时查找 HRTF\\binaural.personalized_headphone。缺少默认模型时 IMS 播放立体声。",
+     "HRTF\\binaural.personalized_headphone is the default. IMS falls back to stereo."},
     {Text::kHrtfSourceRosella, "Rosella 个性化模型", "Rosella personalized model"},
     {Text::kHrtfDefault, "默认", "default"},
     {Text::kHrtfDefaultUnknown, "无法确定默认路径",
@@ -61,19 +60,17 @@ constexpr Entry kTexts[] = {
     {Text::kLanguageEnglish, "English", "English"},
     {Text::kSeparator, "：", ": "},
     {Text::kErrorFfmpeg,
-     "JOC：普通 PCM 接管无法启动 FFmpeg，请检查 Preferences → Tools → JOC 解码器中的 "
-     "FFmpeg (PCM) 路径。JOC 播放无需 FFmpeg。",
-     "JOC: PCM takeover could not start FFmpeg. Check the FFmpeg (PCM) path in "
-     "Preferences → Tools → JOC decoder. JOC playback does not require FFmpeg."},
+     "普通 PCM 接管无法启动 FFmpeg，请检查 Preferences → Tools → JOC + AC-4 解码器中的 "
+     "FFmpeg (PCM) 路径。播放 JOC 和 AC-4 无需 FFmpeg。",
+     "PCM takeover could not start FFmpeg. Check the FFmpeg (PCM) path in "
+     "Preferences → Tools → JOC + AC-4 decoder. JOC and AC-4 play without FFmpeg."},
     {Text::kErrorHrtfNeeded,
-     "JOC：双耳渲染需要 HRTF 数据文件，请在 Preferences → Tools → JOC 解码器 里指定，"
+     "双耳渲染需要 HRTF 数据文件，请在 Preferences → Tools → JOC + AC-4 解码器中指定，"
      "或把输出改为扬声器布局。",
-     "JOC: binaural rendering needs an HRTF data file. Set one in Preferences → "
-     "Tools → JOC decoder, or switch the output to a speaker layout."},
-    {Text::kErrorRenderStream, "JOC：无法创建渲染流。",
-     "JOC: cannot create the render stream."},
-    {Text::kErrorSeek, "JOC：无法跳转到目标位置。",
-     "JOC: cannot seek to the target position."},
+     "Binaural rendering needs an HRTF data file. Set one in Preferences → "
+     "Tools → JOC + AC-4 decoder, or switch the output to a speaker layout."},
+    {Text::kErrorRenderStream, "无法创建渲染流。", "Cannot create the render stream."},
+    {Text::kErrorSeek, "无法跳转到目标位置。", "Cannot seek to the target position."},
 };
 
 }  // namespace

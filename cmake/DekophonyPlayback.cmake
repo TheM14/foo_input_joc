@@ -71,12 +71,12 @@ if(MSVC)
     # A static target's link dependencies are not packed into its .lib.
     # Give non-CMake consumers the same link set without /WHOLEARCHIVE.
     set(playback_libs "")
-    foreach(target dekophony_stream_static ${playback_modules})
+    foreach(target dekophony_stream_static ${playback_modules} ac4ims)
         set_target_properties(${target} PROPERTIES
             ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib")
         string(APPEND playback_libs "$(MSBuildThisFileDirectory)$<TARGET_FILE_NAME:${target}>;")
     endforeach()
-    string(REPLACE "&" "&amp;" playback_includes "${static_include};${dekophony}/include;${eac3_include}")
+    string(REPLACE "&" "&amp;" playback_includes "${static_include};${dekophony}/include;${eac3_include};${JOC_AC4IMS_SOURCE_DIR}/include")
     configure_file("${CMAKE_CURRENT_LIST_DIR}/DekophonyPlayback.props.in"
         "${CMAKE_CURRENT_BINARY_DIR}/DekophonyPlayback.props.in" @ONLY)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/lib/$<CONFIG>/DekophonyPlayback.props"

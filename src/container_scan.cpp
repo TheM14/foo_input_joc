@@ -102,7 +102,7 @@ std::uint32_t be32(const std::uint8_t* p) {
 
 std::string fourcc(const std::uint8_t* p) { return std::string(reinterpret_cast<const char*>(p), 4); }
 
-bool is_audio_sample_entry(const std::string& format) {
+bool is_eac3_sample_entry(const std::string& format) {
     // E-AC-3 is "ec-3"; "ac-3" is plain Dolby Digital and is *not* ours.
     return format == "ec-3" || format == "ec3 " || format == "EAC3";
 }
@@ -277,13 +277,15 @@ Result scan_mp4(const Window& file, std::size_t max_bytes, std::optional<unsigne
                                           found_any_audio = true;
                                           first_audio_format = info.format;
                                       }
-                                      if (is_audio_sample_entry(info.format) &&
+                                      const bool eac3 = is_eac3_sample_entry(info.format);
+                                      if ((eac3 || (!result.ac4 && info.format == "ac-4")) &&
                                           (!wanted || audio_seen == *wanted)) {
-                                          result.eac3 = true;
+                                          result.eac3 = eac3;
+                                          result.ac4 = !eac3;
                                           result.audio_index = audio_seen;
                                           result.track_id = info.id;
                                           result.codec = info.format;
-                                      } else if (is_ac3_sample_entry(info.format)) {
+                                      } else if (!result.ac4 && is_ac3_sample_entry(info.format)) {
                                           result.codec = info.format;
                                       }
                                       ++audio_seen;
@@ -291,11 +293,13 @@ Result scan_mp4(const Window& file, std::size_t max_bytes, std::optional<unsigne
                                   });
                        return !result.eac3;
                    });
-        if (result.eac3) break;
+        if (result.eac3 || result.ac4) break;
     }
 
     if (result.eac3) {
         result.detail = "mp4: E-AC-3 audio track " + std::to_string(result.audio_index);
+    } else if (result.ac4) {
+        result.detail = "mp4: AC-4 audio track " + std::to_string(result.audio_index);
     } else if (found_any_audio) {
         result.detail = "mp4: first audio track is " +
                         (first_audio_format.empty() ? std::string("unknown")

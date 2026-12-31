@@ -130,7 +130,7 @@ bool Source::decode_temp(const std::string& input_path, const std::string& ffmpe
     if (created == FALSE) {
         launch_failed_ = true;
         if (error != nullptr)
-            *error = "PCM takeover requires FFmpeg. Check ffmpeg.exe in Preferences > Tools > JOC decoder";
+            *error = "PCM takeover requires FFmpeg. Check ffmpeg.exe in Preferences > Tools > JOC + AC-4 decoder";
         return false;
     }
     WaitForSingleObject(process.hProcess, INFINITE);

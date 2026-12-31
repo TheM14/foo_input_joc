@@ -1,5 +1,4 @@
-// Cheap structural probe of container files, to answer one question: does this
-// file hold an E-AC-3 audio track, and if so which one?
+// Locate an E-AC-3 track or an MP4 AC-4 candidate before opening a decoder.
 //
 // The library scan can decline unrelated files without demuxing audio packets.
 // It walks only the headers it needs:
@@ -30,6 +29,7 @@ const char* kind_name(Kind kind);
 struct Result {
     Kind kind = Kind::kNone;
     bool eac3 = false;         // an E-AC-3 audio track is present
+    bool ac4 = false;          // selected ac-4 entry, presentation still needs a probe
     unsigned audio_index = 0;  // which audio track it is, 0-based
     std::uint64_t track_id = 0;  // MP4 track_ID or Matroska TrackNumber
     double duration_seconds = 0.0;  // from the container header, 0 when not stated
@@ -44,7 +44,7 @@ bool is_container_extension(const char* extension);
 // reports what it found.  Missing files, empty files and unknown containers come
 // back as Kind::kNone with a detail string.
 // The test harness may request a specific audio ordinal. Playback uses the
-// first E-AC-3 track, regardless of which track the muxer marked as default.
+// first E-AC-3 track, otherwise the first MP4 AC-4 track.
 Result scan(const std::string& path, std::size_t max_bytes = 4u * 1024u * 1024u,
             std::optional<unsigned> audio_index = {});
 

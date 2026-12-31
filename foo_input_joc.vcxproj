@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  foo_input_joc: foobar2000 input component (E-AC-3 JOC / Dolby Atmos).
+  foo_input_joc: foobar2000 input component for E-AC-3 JOC and AC-4.
 
   Built with the official SDK's own project files, referenced below.  The
   configuration name matters: the SDK ships Release (dynamic CRT) and
@@ -96,6 +96,7 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
+    <ClCompile Include="src\ac4_input.cpp" />
     <ClCompile Include="src\container_scan.cpp" />
     <ClCompile Include="src\eac3_input.cpp" />
     <ClCompile Include="src\eac3_scan.cpp" />
@@ -111,6 +112,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ClInclude Include="src\ac4_input.h" />
     <ClInclude Include="src\container_scan.h" />
     <ClInclude Include="src\eac3_input.h" />
     <ClInclude Include="src\eac3_scan.h" />

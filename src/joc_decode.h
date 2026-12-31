@@ -87,7 +87,7 @@ struct Settings {
     bool swap_side_rear = false;
     // Only ordinary PCM takeover invokes FFmpeg.
     bool take_over_pcm = false;
-    // Apply Dolby Dialnorm to the JOC carrier, including dependent channels.
+    // Apply Dialnorm in the selected decoder (JOC, IMS or A-JOC).
     bool dialnorm = false;
 };
 

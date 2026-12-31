@@ -8,6 +8,7 @@
 #include <SDK/componentversion.h>
 #include <SDK/coreversion.h>
 #include <SDK/initquit.h>
+#include <ac4ims/version.h>
 #include "lang.h"
 #include "log.h"
 #include "settings.h"
@@ -16,9 +17,8 @@
 // must not drift apart.
 #define JOC_VERSION "1.2.0"
 
-DECLARE_COMPONENT_VERSION("JOC Decoder (powered by Dekophony)", JOC_VERSION,
-                          "Plays E-AC-3 JOC (Dolby Atmos) using Rosella binaural rendering "
-                          "or speaker layouts up to 9.1.6.");
+DECLARE_COMPONENT_VERSION("JOC + AC-4 Decoder", JOC_VERSION,
+                          "Plays E-AC-3 JOC and AC-4 IMS.");
 
 // Refuses to run when the file has been renamed; the troubleshooter relies on it.
 VALIDATE_COMPONENT_FILENAME("foo_input_joc.dll");
@@ -35,6 +35,7 @@ public:
         // it was produced by.
         joc_log::header_begin();
         joc_log::line("=== foo_input_joc %s ===", JOC_VERSION);
+        joc_log::line("AC-4-IMS-Deko   : %s", ac4ims::version);
         joc_log::line("foobar2000 core : %s", core_version_info::g_get_version_string());
         joc_log::line("component file  : %s", core_api::get_my_file_name());
         joc_log::line("profile path    : %s", core_api::get_profile_path());

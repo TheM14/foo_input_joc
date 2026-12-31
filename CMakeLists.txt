@@ -13,29 +13,52 @@ if(NOT EXISTS "${dekophony}/cmake/DekophonyNative.cmake")
     message(FATAL_ERROR "Missing Dekophony sources. Run git submodule update --init -- third_party/dekophony")
 endif()
 
-# Read the gitlink directly so a dependency upgrade has just one lock to change.
-if(NOT JOC_DEKOPHONY_SOURCE_DIR)
+# Read the indexed gitlink, including a dependency update awaiting commit.
+function(joc_check_submodule path)
     find_package(Git REQUIRED)
-    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD:third_party/dekophony
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse ":${path}"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         OUTPUT_VARIABLE pinned OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND "${GIT_EXECUTABLE}" --no-optional-locks status --porcelain
-        WORKING_DIRECTORY "${dekophony}" OUTPUT_VARIABLE changes COMMAND_ERROR_IS_FATAL ANY)
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${path}" OUTPUT_VARIABLE changes COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
-        WORKING_DIRECTORY "${dekophony}"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${path}"
         OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     if(NOT revision STREQUAL pinned OR changes)
-        message(FATAL_ERROR "Expected a clean Dekophony submodule at ${pinned}. Check git submodule status.")
+        message(FATAL_ERROR "Expected a clean ${path} at ${pinned}. Check git submodule status.")
     endif()
-    message(STATUS "Dekophony gitlink ${pinned}")
+    message(STATUS "${path} gitlink ${pinned}")
+endfunction()
+if(NOT JOC_DEKOPHONY_SOURCE_DIR)
+    joc_check_submodule(third_party/dekophony)
 endif()
 
+set(ims_default "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ac4-ims-deko")
+set(JOC_AC4IMS_SOURCE_DIR "${ims_default}" CACHE PATH "AC-4 IMS decoder sources")
+if(NOT EXISTS "${JOC_AC4IMS_SOURCE_DIR}/include/ac4ims/decoder.h")
+    message(FATAL_ERROR "Missing AC-4 IMS sources. Run git submodule update --init -- third_party/ac4-ims-deko")
+endif()
+if(JOC_AC4IMS_SOURCE_DIR STREQUAL ims_default)
+    joc_check_submodule(third_party/ac4-ims-deko)
+else()
+    message(STATUS "Using local IMS sources at ${JOC_AC4IMS_SOURCE_DIR}")
+endif()
+
+# Keep IMS on the component's static CRT and independent of system zlib.
+function(joc_add_ac4ims)
+    set(CMAKE_DISABLE_FIND_PACKAGE_ZLIB ON)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_subdirectory("${JOC_AC4IMS_SOURCE_DIR}" ac4ims EXCLUDE_FROM_ALL)
+endfunction()
+joc_add_ac4ims()
+
 include(cmake/DekophonyPlayback.cmake)
+add_custom_target(joc_playback DEPENDS dekophony_stream_static ac4ims)
 
 enable_testing()
 add_executable(playback_link_test tests/playback_link_test.cpp)
 dekophony_native_settings(playback_link_test)
-target_link_libraries(playback_link_test PRIVATE dekophony_stream_static)
+target_link_libraries(playback_link_test PRIVATE dekophony_stream_static ac4ims)
 add_test(NAME playback_link_test COMMAND playback_link_test)
 
 option(JOC_COMPONENT_TESTS "Build the Windows component test tools" OFF)
