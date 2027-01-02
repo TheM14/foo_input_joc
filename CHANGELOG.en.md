@@ -2,6 +2,21 @@
 
 [简体中文](CHANGELOG.md) · [Installation and settings](README.en.md)
 
+## v1.3.2
+
+**Fixed excessive noise and playback interruptions on some AC-4 tracks.** The component now includes [AC-4-IMS-Deko 0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) and [Dekophony AC-4 Decoder 1.0.4](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.4).
+
+- Corrected the ASF noise sequence and gain calculation that could make spectral noise fill too loud on some IMS and A-JOC tracks.
+- If an A-SPX envelope index goes out of range during IMS or A-JOC playback, the decoder keeps playing the core audio. High-frequency extension pauses only on the affected channels and resumes when a valid reference arrives.
+- **IMS binaural playback** now continues through gaps in spatial metadata. The renderer plays the original stereo signal until the first update. If later updates are missing, it finishes the current transition and holds the mix until new parameters arrive.
+
+### A-JOC playback improvements
+
+- Added support for A-JOC tracks with channel beds. The decoder now matches each channel to its metadata, including the low-frequency effects (LFE) channel.
+- Fixed incorrect levels when an object copied the previous object's gain.
+- Initial binaural mode commands no longer affect speaker output. Changes in object position and gain now start at the time specified by the track.
+- Fixed decoding failures on some tracks with changes in dialogue configuration, different numbers of metadata updates for the upmix and downmix, or certain reconstruction matrix encodings.
+
 ## v1.3.1
 
 **You can now lock AC-4 A-JOC binaural playback to `near`, `mid` or `far`.** Under **Preferences → Tools → JOC + AC-4 decoder**, enable **Force selected binaural mode for A-JOC**, apply the change and reopen the track.
