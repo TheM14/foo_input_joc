@@ -12,7 +12,7 @@
 | 听 AC-4 IMS 立体声 | 任意扬声器布局 | 2.0 | 否 |
 | 用耳机听普通立体声或环绕声 | [接管普通 PCM 源](#pcm-takeover) | 双耳立体声 | 是 |
 
-**播放受支持的 JOC 和 AC-4 音轨无需安装 FFmpeg。** 组件内置 [Dekophony 2.3.0](https://github.com/TheM14/Dekophony/tree/v2.3.0)、[AC-4-IMS-Deko 0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) 和 [Dekophony AC-4 Decoder 1.0.2](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.2)。只有[普通 PCM 接管](#pcm-takeover)需要另行准备 FFmpeg。
+**播放受支持的 JOC 和 AC-4 音轨无需安装 FFmpeg。** 组件内置 [Dekophony 2.3.0](https://github.com/TheM14/Dekophony/tree/v2.3.0)、[AC-4-IMS-Deko 0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) 和 [Dekophony AC-4 Decoder 1.0.4](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.4)。只有[普通 PCM 接管](#pcm-takeover)需要另行准备 FFmpeg。
 
 组件从 v1.1.0 起内置 E-AC-3 解码器。使用 v1.0.0 播放 JOC 仍需配置 FFmpeg。
 
@@ -41,7 +41,7 @@
 **AC-4** 支持 48 kHz 裸流和仅含一条 AC-4 音轨的 MP4 / MOV 容器。若文件同时包含 E-AC-3，组件优先检查 E-AC-3。`ims_samples` 或 `ajoc_samples` 显示按音轨编辑范围裁切后的每声道采样数。
 
 - **IMS** 支持单呈现、每帧 2048 个采样的码流，始终输出两声道。双耳渲染使用同一份 Rosella 模型，支持 IMS 模式 0、无附加增益的一帧或两帧参数更新。首次收到空间参数前播放原始立体声，此后若缺少更新，渲染器会完成当前渐变并保持混音。路径留空且找不到默认模型时播放立体声，手动指定无效路径时会报错。听音距离和房间尾音设置不影响 IMS。
-- **A-JOC** 支持 Level 3 和 Level 4，首个呈现中的所有组都须为 A-JOC。A-JOC 与 JOC 共用扬声器布局和 Rosella 双耳渲染器。暂不支持分片 MP4。
+- **A-JOC** 支持 Level 3 和 Level 4，包括带床声道的音轨。首个呈现中的所有组都须为 A-JOC。A-JOC 与 JOC 共用扬声器布局和 Rosella 双耳渲染器。暂不支持 ISF 和分片 MP4。
 
 容器需包含未加密、可独立读取的音轨。复杂的 MP4 编辑列表、依赖外部初始化段的片段等可能无法播放，详见 [Dekophony 原生输入限制](https://github.com/TheM14/Dekophony/blob/v2.3.0/module/eac3_decoder/README.md)。
 

@@ -12,7 +12,7 @@
 | AC-4 IMS stereo | Any speaker layout | 2.0 | No |
 | Stereo or surround music on headphones | [Take over PCM sources](#pcm-takeover) | Binaural stereo | Yes |
 
-**Supported JOC and AC-4 tracks play without FFmpeg.** The component includes [Dekophony 2.3.0](https://github.com/TheM14/Dekophony/tree/v2.3.0), [AC-4-IMS-Deko 0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) and [Dekophony AC-4 Decoder 1.0.2](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.2). Only [PCM takeover](#pcm-takeover) requires a separate FFmpeg installation.
+**Supported JOC and AC-4 tracks play without FFmpeg.** The component includes [Dekophony 2.3.0](https://github.com/TheM14/Dekophony/tree/v2.3.0), [AC-4-IMS-Deko 0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) and [Dekophony AC-4 Decoder 1.0.4](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.4). Only [PCM takeover](#pcm-takeover) requires a separate FFmpeg installation.
 
 The built-in E-AC-3 decoder is available starting with v1.1.0. Version 1.0.0 still requires FFmpeg for JOC playback.
 
@@ -39,7 +39,7 @@ The component supports 48 kHz JOC tracks with 1,536 samples per audio frame and 
 **AC-4** playback supports 48 kHz raw streams and MP4 / MOV files with a single AC-4 track. If the file also contains E-AC-3, the component checks E-AC-3 first. `ims_samples` or `ajoc_samples` reports the sample count per channel after track edits.
 
 - **IMS** supports one presentation with 2,048 samples per frame. Output is always two channels. Binaural playback uses the same Rosella model and supports IMS mode 0 with one- or two-frame updates and no extra gain. Until the first spatial update, the renderer passes through the original stereo mix. If updates stop, it finishes the current transition and holds the mix until the next update. If the path is blank and the default model is missing, IMS plays in stereo. An invalid explicit path raises an error. Listening distance and room tail settings have no effect on IMS.
-- **A-JOC** supports Level 3 and Level 4. All groups in the first presentation must use A-JOC. It shares the speaker layouts and Rosella binaural renderer with JOC. Fragmented MP4 is unsupported.
+- **A-JOC** supports Level 3 and Level 4, including tracks with channel beds. All groups in the first presentation must use A-JOC. It shares the speaker layouts and Rosella binaural renderer with JOC. ISF and fragmented MP4 are unsupported.
 
 The track must be unencrypted and self-contained. Complex MP4 edit lists and fragments that require an external initialization segment may prevent playback. See [Dekophony's native input limitations](https://github.com/TheM14/Dekophony/blob/v2.3.0/module/eac3_decoder/README.en.md).
 

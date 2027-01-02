@@ -16,9 +16,9 @@
 ## AC-4 解码器
 
 - [AC-4-IMS-Deko v0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) 提供 IMS 解码和双耳渲染。Copyright (c) 2026 TheM14.
-- [Dekophony AC-4 Decoder v1.0.2](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.2) 提供 A-JOC 解码模块。Copyright (c) 2027 TheM14.
+- [Dekophony AC-4 Decoder v1.0.4](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.4) 提供 A-JOC 解码模块。Copyright (c) 2027 TheM14.
 
-两者均使用随包附带的 [MIT 许可证](LICENSE)。A-JOC 解码器的 ASF、A-SPX、QMF 与 A-JOC 码表和参数频带依据 ETSI TS 103 190 第 1、2 部分实现，详见[上游声明](https://github.com/TheM14/Dekophony-AC-4-Decoder/blob/v1.0.2/THIRD_PARTY_NOTICES.md)。
+两者均使用随包附带的 [MIT 许可证](LICENSE)。A-JOC 解码器的 ASF、A-SPX、QMF 与 A-JOC 码表和参数频带依据 ETSI TS 103 190 第 1、2 部分实现，详见[上游声明](https://github.com/TheM14/Dekophony-AC-4-Decoder/blob/v1.0.4/THIRD_PARTY_NOTICES.md)。
 
 ## 其他公开标准来源
 

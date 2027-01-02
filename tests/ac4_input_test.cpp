@@ -125,12 +125,12 @@ void compare_ajoc(const fs::path& file, const fs::path& model) {
     std::string error;
     require(input.probe(utf8(file), &error), error);
     require(input.is_ajoc() && input.sample_count(), "not an A-JOC presentation");
-    auto require_no_worker = [&] {
+    auto require_no_worker = [&](bool cached_index) {
         const auto progress = input.index_progress();
-        require(!progress.building && !progress.complete && !progress.error,
+        require(!progress.building && progress.complete == cached_index && !progress.error,
                 "unexpected A-JOC background scan");
     };
-    require_no_worker();
+    require_no_worker(false);
     Settings settings;
     settings.output = model.empty() ? Output::kSpeaker : Output::kBinaural;
     settings.speaker_layout = "7.1.4";
@@ -143,6 +143,9 @@ void compare_ajoc(const fs::path& file, const fs::path& model) {
     struct Run { bool dialnorm, force_mode; };
     for (auto run : {Run{false, false}, Run{false, true}, Run{true, false}}) {
         if (model.empty() && run.force_mode) continue;
+        // Short tracks can finish indexing during the previous run. A mode
+        // change reuses that index, while a Dialnorm change reopens the decoder.
+        const bool cached_index = settings.dialnorm == run.dialnorm && input.index_progress().complete;
         settings.dialnorm = run.dialnorm;
         settings.gain_db = run.dialnorm ? -6.0 : 0.0;
         settings.binaural_mode = run.force_mode ? 1 : 3;
@@ -156,14 +159,14 @@ void compare_ajoc(const fs::path& file, const fs::path& model) {
         }
         if (frames == input.sample_count())
             require(!input.read(block, &error) && error.empty(), "expected A-JOC EOF");
-        require_no_worker();
+        require_no_worker(cached_index);
         // A saved headphone preference must not affect speaker PCM.
         if (model.empty()) settings.force_ajoc_binaural_mode = true;
         require(input.start(settings, &error, true), error);
-        require_no_worker();
+        require_no_worker(cached_index);
         require(!input.read(block, &error, [] { return false; }) && error.empty(),
                 "cancelled first read delivered audio");
-        require_no_worker();
+        require_no_worker(cached_index);
         auto verify = [&](std::size_t pos, std::size_t count) {
             const auto end = (std::min)(frames, pos + count);
             while (pos < end) {
