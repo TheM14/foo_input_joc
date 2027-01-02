@@ -2,6 +2,26 @@
 
 [English](CHANGELOG.en.md) · [安装与设置](README.md)
 
+## v1.3.3
+
+**提升了 E-AC-3 JOC、AC-4 A-JOC 和普通 PCM 的双耳渲染性能。** 组件内置 [Dekophony 2.3.1](https://github.com/TheM14/Dekophony/tree/v2.3.1) 和 [Dekophony AC-4 Decoder 1.0.5](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.5)。
+
+- 据 [Dekophony 上游测试](https://github.com/TheM14/Dekophony/releases/tag/v2.3.1)，仅计算 Rosella 双耳渲染阶段，v2.3.1 的平均耗时比 v2.3.0 减少约一半。
+- 可继续使用原有耳机模型和设置。Rosella 的渲染延迟、对象位置插值和双耳模式切换时刻保持不变。
+- AC-4 IMS 使用独立的双耳渲染器。此次优化不影响 IMS 播放或扬声器输出。
+
+### 组件双耳播放实测
+
+分别测量两个版本的 x64 播放引擎输出等长双耳 PCM 所需的时间，取多次测试的中位数。实际提升因硬件和音轨而异。
+
+**JOC 和 A-JOC** 的计时包括音频解码、对象重建和双耳渲染。**普通 PCM** 从读取预解码后的音频开始计时。所有测试均不计入初始化和 FFmpeg 预解码时间。
+
+| 测试音轨 | 相比 v1.3.2 的耗时降幅 |
+|---|---:|
+| E-AC-3 JOC | 27.7% |
+| AC-4 A-JOC（20 个全频对象） | 26.9% |
+| 7.1 PCM | 45.3% |
+
 ## v1.3.2
 
 **修复部分 AC-4 音轨播放时的异常噪声和中断问题。** 内置解码器已更新至 [AC-4-IMS-Deko 0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) 和 [Dekophony AC-4 Decoder 1.0.4](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.4)。

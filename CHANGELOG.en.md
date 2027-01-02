@@ -2,6 +2,26 @@
 
 [简体中文](CHANGELOG.md) · [Installation and settings](README.en.md)
 
+## v1.3.3
+
+**Faster binaural rendering for E-AC-3 JOC, AC-4 A-JOC and ordinary PCM.** The component now includes [Dekophony 2.3.1](https://github.com/TheM14/Dekophony/tree/v2.3.1) and [Dekophony AC-4 Decoder 1.0.5](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.5).
+
+- In [Dekophony's benchmarks](https://github.com/TheM14/Dekophony/releases/tag/v2.3.1), the Rosella binaural rendering stage alone took about half as long on average in v2.3.1 as in v2.3.0.
+- You can keep your existing headphone model and settings. Rosella's rendering latency, object position interpolation and timing of binaural mode changes remain the same.
+- AC-4 IMS uses a separate binaural renderer. This update leaves IMS playback and speaker output unchanged.
+
+### Binaural playback in the component
+
+We measured how long each version of the x64 playback engine took to produce the same amount of binaural PCM for each track. The table compares median times across repeated runs. Results vary by hardware and track.
+
+For **JOC and A-JOC**, timings include audio decoding, object reconstruction and binaural rendering. For **ordinary PCM**, timing starts when the engine reads the decoded audio. All measurements exclude initialization and the initial FFmpeg conversion.
+
+| Test track | Reduction in processing time vs. v1.3.2 |
+|---|---:|
+| E-AC-3 JOC | 27.7% |
+| AC-4 A-JOC (20 full-range objects) | 26.9% |
+| 7.1 PCM | 45.3% |
+
 ## v1.3.2
 
 **Fixed excessive noise and playback interruptions on some AC-4 tracks.** The component now includes [AC-4-IMS-Deko 0.1.3](https://github.com/TheM14/AC-4-IMS-Deko/tree/v0.1.3) and [Dekophony AC-4 Decoder 1.0.4](https://github.com/TheM14/Dekophony-AC-4-Decoder/tree/v1.0.4).
