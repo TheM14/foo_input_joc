@@ -227,6 +227,11 @@ void synthetic(const fs::path& dir) {
     const auto edit = dir / "edit.m4a";
     compare(raw, {});
     compare(raw, phones, -6.25);
+    // The gap in IMS updates spans the 64-frame seek checkpoint.
+    compare(dir / "hold.ac4", phones);
+    // A-SPX recovery spans a spatial update and the checkpoint at frame 64.
+    compare(dir / "recovery.ac4", {});
+    compare(dir / "recovery.ac4", phones);
     compare(mov, phones);
     compare(mov, {}, 0, true);
     compare(mov, phones, -6, true);
